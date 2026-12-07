@@ -3,6 +3,7 @@
 A shipped MVP feature, not a test harness -- it is also what lets the
 golden-fixture regression run headlessly in CI, since ``deckle.core`` is
 Qt-free. Subcommands: ``impose``, ``export``, ``info``, ``schedule``,
+``card-presets``, ``card-apply``, ``card-cuts``,
 ``crop-preview``, ``dummy``, ``print`` and ``profile``.
 
 Imports only the pure core package -- never the Qt-based desktop app layer
@@ -37,6 +38,9 @@ from deckle.cli.options import _version_string, build_parser
 from deckle.cli.commands import (
     PROJECT_SUFFIX,
     _build_layout_settings,
+    _cmd_card_apply,
+    _cmd_card_cuts,
+    _cmd_card_presets,
     _cmd_crop_preview,
     _cmd_dummy,
     _cmd_export,

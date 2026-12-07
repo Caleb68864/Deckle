@@ -114,6 +114,25 @@ def _cut_marks(trim, bleed_rect):
     return tuple(result)
 
 
+def corner_guide_marks(bleed_rect, kind: str) -> tuple[Mark, ...]:
+    """Return short corner-pointing ticks; radius is shown on the cut-order template."""
+    if kind not in ("rounded", "punch"):
+        raise ValueError(f"unknown corner guide kind {kind!r}")
+    bx, by, bw, bh = bleed_rect
+    corners = ((bx, by, -1, -1), (bx + bw, by, 1, -1),
+               (bx, by + bh, -1, 1), (bx + bw, by + bh, 1, 1))
+    result = []
+    for cx, cy, sx, sy in corners:
+        mark_kind = "corner_round" if kind == "rounded" else "corner_punch"
+        result.append(Mark(mark_kind, cx + sx, cy + sy,
+                           cx + sx * 2.5, cy + sy * 2.5))
+        if kind == "punch":
+            px, py = cx + sx * 2.5, cy + sy * 2.5
+            dx, dy = sx * 0.75, -sy * 0.75
+            result.append(Mark("corner_punch", px - dx, py - dy, px + dx, py + dy))
+    return tuple(result)
+
+
 def impose_cards(deck: CardDeck, paper_pt: tuple[float, float]) -> SheetPlan:
     validate_card_deck(deck)
     problems = card_output_problems(deck)
@@ -148,6 +167,9 @@ def impose_cards(deck: CardDeck, paper_pt: tuple[float, float]) -> SheetPlan:
             backs[back_index] = _face_page(deck, back_face, entry.id, copy_index, back_trim, settings)
             if settings.cut_marks:
                 front_marks.extend(_cut_marks(trim, fronts[local_index].card.bleed_rect_pt))
+                if settings.corner_guide != "none":
+                    front_marks.extend(corner_guide_marks(
+                        fronts[local_index].card.bleed_rect_pt, settings.corner_guide))
         for i in range(grid.capacity):
             if fronts[i] is None:
                 filler = OutputPage(None, Placement(1, 1, 0, 0, 0), True)

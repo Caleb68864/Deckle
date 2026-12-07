@@ -330,6 +330,26 @@ def build_parser() -> argparse.ArgumentParser:
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
+    card_presets_parser = subparsers.add_parser("card-presets", help="list card size presets")
+    card_presets_parser.add_argument("--json", action="store_true", help="write JSON")
+    card_presets_parser.set_defaults(func=commands._cmd_card_presets)
+
+    card_apply_parser = subparsers.add_parser("card-apply", help="apply card layout settings to a project")
+    card_apply_parser.add_argument("source", help="source card .deckle project")
+    _add_output_arg(card_apply_parser, required=True, help_text="path to write the .deckle project")
+    card_apply_parser.add_argument("--preset", default=None, metavar="KEY", help="card size preset")
+    card_apply_parser.add_argument("--cut-marks", action="store_true", help="enable cut marks")
+    card_apply_parser.add_argument("--corner-guide", choices=("none", "rounded", "punch"), default=None)
+    card_apply_parser.add_argument("--corner-radius-mm", type=float, default=None, metavar="MM")
+    card_apply_parser.add_argument("--rotate-cards", action="store_true", help="rotate card faces 90 degrees")
+    card_apply_parser.set_defaults(func=commands._cmd_card_apply)
+
+    card_cuts_parser = subparsers.add_parser("card-cuts", help="write a numbered card cut-order sheet")
+    card_cuts_parser.add_argument("source", help="source card .deckle project")
+    _add_output_arg(card_cuts_parser, required=True, help_text="path to write the cut-order PDF")
+    card_cuts_parser.add_argument("--json", action="store_true", help="write JSON")
+    card_cuts_parser.set_defaults(func=commands._cmd_card_cuts)
+
     impose_parser = subparsers.add_parser("impose", help="impose a source into a .deckle project")
     _add_source_arg(impose_parser)
     _add_output_arg(

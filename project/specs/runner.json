@@ -1,0 +1,18 @@
+{
+  "test_command": [
+    "/home/caleb/Projects/Deckle/.venv/bin/python",
+    "-m",
+    "pytest",
+    "-q",
+    "--tb=short",
+    "--no-header",
+    "-p",
+    "no:cacheprovider"
+  ],
+  "test_env": {
+    "PYTHONPATH": "/home/caleb/Projects/Deckle-luna",
+    "QT_QPA_PLATFORM": "offscreen",
+    "PYTHONDONTWRITEBYTECODE": "1"
+  },
+  "integration_paths": "the files named under \"File ownership\" in `project/specs/README.md` (new modules `deckle/core/card_presets.py`, `card_cuts.py`, `card_utilisation.py`, edits to `deckle/core/models.py`, `cards.py`, `project_io.py`, `card_layout.py`, `deckle/cli/options.py`, `commands.py`, `deckle/app/views/card_layout_panel.py`, and the new `tests/test_card_*` files listed there). Never edit any other existing source or test file"
+}

@@ -486,7 +486,7 @@ deckle/core/    models, loader, layout, signatures, marks, export, render,
                 locate, schema, recent, dummy, calibration_sheet,
                 calibration, calibration_flow, about, report, session_log,
                 diagnostics, cards, card_import, card_pairing, card_layout,
-                planning
+                card_presets, card_cuts, card_utilisation, planning
 deckle/app/     PySide6 shell, views, Qt print backend
 deckle/cli/     headless entry point, imports only deckle.core
 ```

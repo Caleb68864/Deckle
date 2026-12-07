@@ -14,6 +14,8 @@ against a real printer.
 
 ### Added
 
+- **Card presets and cut aids:** presets, corner guides, utilisation, and a cut-order sheet, with the `card-presets`, `card-apply` and `card-cuts` CLI commands. Not verified on paper.
+
 - **Linux packaging checked end to end.** `./run.sh package` built and audited a Linux
   bundle and now archives it as a tarball after the audit passes. `./run.sh doctor`
   no longer waits indefinitely on an unreachable network printer, and it reports the
