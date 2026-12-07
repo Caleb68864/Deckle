@@ -70,6 +70,147 @@ from deckle.core.schedule import build_schedule, format_schedule_text
 from deckle.cli import report, values
 
 
+def _cmd_card_presets(args: argparse.Namespace) -> int:
+    """List the available card size presets."""
+    from deckle.core.card_presets import CARD_PRESETS, UNVERIFIED_NOTICE
+
+    if args.json:
+        presets = []
+        for preset in CARD_PRESETS:
+            width_in, height_in = preset.width_pt / 72, preset.height_pt / 72
+            width_mm, height_mm = preset.width_pt * 25.4 / 72, preset.height_pt * 25.4 / 72
+            presets.append({
+                "key": preset.key, "label": preset.label,
+                "width_pt": preset.width_pt, "height_pt": preset.height_pt,
+                "width_in": width_in, "height_in": height_in,
+                "width_mm": width_mm, "height_mm": height_mm,
+                "source": preset.source,
+            })
+        report._emit_json({"presets": presets, "verified_on_paper": False, "notice": UNVERIFIED_NOTICE})
+        return 0
+    for preset in CARD_PRESETS:
+        width_in, height_in = preset.width_pt / 72, preset.height_pt / 72
+        width_mm, height_mm = preset.width_pt * 25.4 / 72, preset.height_pt * 25.4 / 72
+        print(f"{preset.key:<10} {width_in:g} x {height_in:g} in   "
+              f"{preset.width_pt:g} x {preset.height_pt:g} pt   "
+              f"({width_mm:.1f} x {height_mm:.1f} mm)")
+    print()
+    print("Sizes are trade conventions, not a formal standard. Sources: see docs/GUIDE.md.")
+    print(UNVERIFIED_NOTICE)
+    return 0
+
+
+def _cmd_card_apply(args: argparse.Namespace) -> int:
+    """Apply card settings and save a new card project."""
+    import math
+    from dataclasses import replace
+    from deckle.core.card_presets import apply_preset, UNVERIFIED_NOTICE
+    from deckle.core.card_utilisation import card_utilisation, rotated_deck, utilisation_text
+    from deckle.core.cards import active_copy_count, project_source_pages, validate_card_deck
+    from deckle.core.models import CardDeck
+
+    if not _is_project_file(args.source):
+        print("error: card-apply works on card projects", file=sys.stderr)
+        return 1
+    if report._report_output_problem(args.output, args.source):
+        return 1
+    project = _load_project_or_report(args.source)
+    if project is None:
+        return 1
+    if project.kind != "cards" or not isinstance(project.card_deck, CardDeck):
+        print("error: card-apply works on card projects", file=sys.stderr)
+        return 1
+    deck = project.card_deck
+    try:
+        if args.preset:
+            deck = replace(deck, settings=apply_preset(deck.settings, args.preset))
+        settings = deck.settings
+        if args.cut_marks:
+            settings = replace(settings, cut_marks=True)
+        if args.corner_radius_mm is not None:
+            if not math.isfinite(args.corner_radius_mm) or args.corner_radius_mm <= 0:
+                raise ValueError("corner radius mm must be a finite number greater than zero")
+            settings = replace(settings, corner_radius_pt=args.corner_radius_mm * 72 / 25.4)
+        if args.corner_guide is not None:
+            settings = replace(settings, corner_guide=args.corner_guide)
+        deck = replace(deck, settings=settings)
+        validate_card_deck(deck)
+        if args.rotate_cards:
+            deck = rotated_deck(deck)
+            validate_card_deck(deck)
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    for source in project_source_pages(project):
+        problem = output_path_problem(args.output, source.ref.path)
+        if problem:
+            print(f"error: {problem}", file=sys.stderr)
+            return 1
+    updated = dataclasses.replace(project, card_deck=deck)
+    try:
+        save_project(updated, args.output)
+    except OSError as exc:
+        report._report_write_failure(args.output, exc)
+        return 1
+    print(f"wrote {args.output}")
+    print(f"size: {deck.settings.width_pt:g} x {deck.settings.height_pt:g} pt")
+    print(f"corner guides: {deck.settings.corner_guide}")
+    print(f"rotated: {'yes' if args.rotate_cards else 'no'}")
+    if args.rotate_cards:
+        print("note: the back side's orientation after rotating is not verified on paper.")
+    print(utilisation_text(card_utilisation(deck.settings, updated.layout.paper, copies=active_copy_count(deck))))
+    print(UNVERIFIED_NOTICE)
+    return 0
+
+
+def _cmd_card_cuts(args: argparse.Namespace) -> int:
+    """Write a numbered cut-order sheet for a card project."""
+    from deckle.core.card_cuts import cut_order_summary, cut_plan, write_cut_order_pdf
+    from deckle.core.card_presets import UNVERIFIED_NOTICE
+    from deckle.core.models import CardDeck
+
+    if not _is_project_file(args.source):
+        print("error: card-apply works on card projects", file=sys.stderr)
+        return 1
+    if report._report_output_problem(args.output, args.source):
+        return 1
+    project = _load_project_or_report(args.source)
+    if project is None:
+        return 1
+    if project.kind != "cards" or not isinstance(project.card_deck, CardDeck):
+        print("error: card-apply works on card projects", file=sys.stderr)
+        return 1
+    for source in project_source_pages(project):
+        problem = output_path_problem(args.output, source.ref.path)
+        if problem:
+            print(f"error: {problem}", file=sys.stderr)
+            return 1
+    deck = project.card_deck
+    try:
+        cuts = cut_plan(deck.settings, project.layout.paper)
+        count = write_cut_order_pdf(deck.settings, project.layout.paper, args.output)
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    except OSError as exc:
+        report._report_write_failure(args.output, exc)
+        return 1
+    summary = cut_order_summary(cuts)
+    if args.json:
+        report._emit_json({
+            "output": args.output,
+            "cuts": [dataclasses.asdict(cut) for cut in cuts],
+            "summary": summary,
+            "verified_on_paper": False,
+            "notice": UNVERIFIED_NOTICE,
+        })
+    else:
+        print(f"wrote {args.output}")
+        print(f"cuts: {count} ({summary['horizontal']} horizontal, then {summary['vertical']} vertical)")
+        print(UNVERIFIED_NOTICE)
+    return 0
+
+
 
 def _paper_thickness_from_args(args) -> float:
     """One sheet's caliper, from whichever way the user stated the paper.
@@ -495,6 +636,10 @@ def _card_project_for_args(args):
 
 
 def _card_info_data(project):
+    from deckle.core.card_cuts import cut_order_summary, cut_plan
+    from deckle.core.card_presets import UNVERIFIED_NOTICE
+    from deckle.core.card_utilisation import card_utilisation
+
     deck = project.card_deck
     problems = card_output_problems(deck)
     grid = None
@@ -514,7 +659,7 @@ def _card_info_data(project):
                             "front":labels.get(next((c.front.asset_id for c in deck.cards if dec and c.id==dec.card_id), "")),
                             "back":labels.get(next(((deck.shared_back if deck.back_mode=="shared" else c.back).asset_id for c in deck.cards if dec and c.id==dec.card_id and (deck.shared_back if deck.back_mode=="shared" else c.back)), ""))})
         except ValueError: pass
-    return {
+    data = {
         "kind": "cards", "status": "incomplete" if problems else "ready", "entry_count": len(deck.cards),
         "active_copy_count": active_card_copy_count(deck),
         "unresolved_count": sum(1 for card in deck.cards if not card.skipped and (deck.shared_back if deck.back_mode == "shared" else card.back) is None),
@@ -522,6 +667,22 @@ def _card_info_data(project):
         "sheets": ((active_card_copy_count(deck)+grid.capacity-1)//grid.capacity) if grid and active_card_copy_count(deck) else 0,
         "problems": list(problems), "slot_mappings": slot_mappings,
     }
+    if grid:
+        utilisation = dataclasses.asdict(card_utilisation(
+            deck.settings, project.layout.paper, copies=active_card_copy_count(deck),
+        ))
+        data.update({
+            "utilisation": utilisation,
+            "corner_guide": deck.settings.corner_guide,
+            "corner_radius_pt": deck.settings.corner_radius_pt,
+            "cut_count": cut_order_summary(cut_plan(deck.settings, project.layout.paper))["total"],
+            "verified_on_paper": False,
+        })
+    else:
+        data.update({"utilisation": None, "corner_guide": None, "corner_radius_pt": None,
+                     "cut_count": None, "verified_on_paper": False})
+    data["notice"] = UNVERIFIED_NOTICE
+    return data
 
 
 def active_card_copy_count(deck):
@@ -538,6 +699,13 @@ def _cmd_card_info(args, project):
         print(f"unresolved cards: {data['unresolved_count']}")
         print(f"grid: {data['columns']} x {data['rows']}" if data["columns"] else "grid: unavailable")
         print(f"sheet count: {data['sheets']}")
+        if data["utilisation"] is not None:
+            from deckle.core.card_utilisation import CardUtilisation, utilisation_text
+            print(f"utilisation: {utilisation_text(CardUtilisation(**data['utilisation']))}")
+            print(f"rotation suggested: {'yes' if data['utilisation']['suggest_rotate'] else 'no'}")
+            print(f"corner guides: {data['corner_guide']}")
+            print(f"cut count: {data['cut_count']}")
+            print(f"note: {data['notice']}")
         print("status: incomplete" if data["problems"] else "status: ready")
         for issue in data["problems"]: print(f"problem: {issue}", file=sys.stderr)
     else:

@@ -460,12 +460,16 @@ def _face_to_dict(face):
 
 
 def _card_deck_to_dict(deck: CardDeck) -> dict[str, Any]:
+    settings = asdict(deck.settings)
+    if deck.settings.corner_guide == "none" and deck.settings.corner_radius_pt == 9.0:
+        settings.pop("corner_guide")
+        settings.pop("corner_radius_pt")
     return {
         "assets": [{"id": a.id, "label": a.label, "original_path": a.original_path,
                     "original_sha256": a.original_sha256, "page": _page_to_dict(a.page)} for a in deck.assets],
         "cards": [{"id": c.id, "front": _face_to_dict(c.front), "back": _face_to_dict(c.back),
                    "copies": c.copies, "skipped": c.skipped} for c in deck.cards],
-        "settings": asdict(deck.settings), "back_mode": deck.back_mode,
+        "settings": settings, "back_mode": deck.back_mode,
         "shared_back": _face_to_dict(deck.shared_back),
     }
 

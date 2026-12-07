@@ -60,3 +60,7 @@ vault/
 # Agent worktrees. Each is its own checkout of this repo; committing them as
 # gitlinks puts an unreachable submodule reference in the history.
 .claude/worktrees/
+
+# Luna spec runner exhaust
+project/specs/state/
+project/specs/logs/

@@ -1478,3 +1478,34 @@ One sentence: *"the spec tree is a dated record — banner it and check the path
 - What the design worried about was confusion, and the confusion was in the wording: the app's tooltip claimed the field always moves the gutter, and the CLI's help named the gutter only. Under folio the fold is the spine and the field sets reading direction. Both now give both meanings.
 - Watch: F7 (quarto) and F8 (French fold) are the schemes that would overload it further, and both wait on F4. Revisit then.
 - Commit: on `feat/decided-items-2026-11-21`.
+
+## 2026-12-07 - Card presets and cut aids (decided by agent; owner may revisit)
+
+- Kept spec 01's existing twelve-test file unchanged because every numbered test was present. Reverse by: add or change tests in `tests/test_card_presets.py` if the spec owner identifies a missing assertion.
+- Kept spec 01 partial because docs coverage acceptance failed and those docs were outside its allowed files. Reverse by: add `card_presets` to the README architecture list and provide/list `docs/api/deckle.core.card_presets.rst`, then rerun the full suite.
+- Used `_finite_number` for `corner_radius_pt`, rejecting booleans, non-finite values and values at or below zero. Reverse by: replace that helper call with equivalent explicit validation.
+- Test 10 saves and loads a fresh default-format file because each test has its own `tmp_path`, exercising legacy absent fields without depending on test order. Reverse by: create a shared fixture that writes the default format and use it in tests 8 and 10.
+- Implemented the prescribed punch cross-tick coordinates although one lower-left endpoint extends 3.25 pt beyond a bleed edge; the margin test permits 3.25 pt for this formula. Reverse by: change the perpendicular tick length or its prescribed geometry and restore a 3 pt maximum.
+- Unknown corner-guide helper kinds raise `ValueError` naming the received kind. Reverse by: change the exception behavior in `corner_guide_marks`.
+- Cut planning deduplicates edges within 1e-6 and emits distinct cuts where adjacent card edges coincide. Reverse by: change `cut_plan` to retain coincident edges and revise the test.
+- Put cut-order rationale and the partial-sheet caveat in the function docstring and PDF footer. Reverse by: remove those statements.
+- Used `deckle.core.paths.atomic_output` for temp-file-then-replace PDF writing. Reverse by: introduce a different atomic write implementation.
+- Utilisation text rounds the computed percentage to two decimal places before formatting one decimal, matching the worked example's 56.2%. Reverse by: format the raw percentage directly in `utilisation_text`.
+- `rotated_deck` follows the specified immutable transformation without validating its input. Reverse by: call `validate_card_deck` at entry and after transformation.
+- `--corner-radius-mm` must be finite and greater than zero; invalid values fail before writing. Reverse by: remove CLI validation and pass the converted value to core validation.
+- `--corner-radius-mm` may be supplied without a corner guide, updating the saved radius while leaving the guide unchanged, following the specified option application order. Reverse by: reject that option unless a guide is selected.
+- `card-apply` checks the source suffix before loading; a successfully loaded non-card project receives the required card-project error. Reverse by: change source classification in `_cmd_card_apply`.
+- A non-card `.deckle` passed to `card-cuts` receives the existing `card-apply works on card projects` message, with `_report_output_problem` and source asset path checks. Reverse by: change those checks in `_cmd_card_cuts`.
+- Card info includes `notice` in JSON alongside `verified_on_paper: false`. Reverse by: remove `data["notice"]` from `_card_info_data`.
+- When no grid can be built, grid-dependent card-info fields are `null`; the verified flag and notice remain present. Reverse by: adjust the no-grid update in `_card_info_data`.
+- The panel displays Mini Euro in its bound 44 x 68 mm convention and other presets in inches. Reverse by: change preset combo label formatting in `CardLayoutPanel.__init__`.
+- Switching a corner guide to none keeps cut marks enabled in project settings and re-enables the checkbox. Reverse by: change `_set_guide` to clear `cut_marks` for `none`.
+- The panel validates a preset against the current sheet grid as well as `validate_card_deck`, reporting when a preset cannot fit the sheet. Reverse by: remove the `card_grid_summary` fit check in `apply_preset`.
+- Cut-order destinations are compared with each asset's `original_path`, the source file path used by the card deck. Reverse by: change the source argument passed to `output_path_problem` in `save_cut_order`.
+- Mini Euro's inches value is shown as an em dash because its supplied preset size is metric. Reverse by: replace the dash with a converted inch value in the size table.
+- Standing choice: marks point at corners and the radius lives on the cut-order sheet. Reverse by: change the shared card-aids design and its implementation.
+- Standing choice: guides require cut marks. Reverse by: remove that requirement from validation and the card-aids controls.
+- Standing choice: defaults are omitted from saved files so existing projects stay byte-identical. Reverse by: serialize the default fields and update the compatibility contract.
+- Standing choice: rotation is a width/height swap plus a 90 degree face turn. Reverse by: change the rotation transformation and its tests.
+- Standing choice: cut order is all horizontal cuts then all vertical cuts. Reverse by: change the shared numbering order in the cut planner and documentation.
+

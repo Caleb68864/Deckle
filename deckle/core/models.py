@@ -194,6 +194,8 @@ class CardSettings:
     bleed_pt: float = 3.0
     fit: Literal["contain", "cover"] = "contain"
     cut_marks: bool = False
+    corner_guide: Literal["none", "rounded", "punch"] = "none"
+    corner_radius_pt: float = 9.0
 
 
 @dataclass(frozen=True)
@@ -226,14 +228,15 @@ class Mark:
     :ivar kind: what the segment means to a binder. ``fold_line`` is where
         the sheet folds, ``sewing_station`` where a needle goes through,
         ``signature_order`` the staircase bar that makes a miscollated
-        stack visible before a single stitch.
+        stack visible before a single stitch. ``corner_round`` and
+        ``corner_punch`` are short ticks pointing at a card corner.
     :ivar x0: start of the segment, in sheet points.
     :ivar y0: start of the segment, in sheet points.
     :ivar x1: end of the segment, in sheet points.
     :ivar y1: end of the segment, in sheet points.
     """
 
-    kind: Literal["sewing_station","signature_order","fold_line","cut_line"]
+    kind: Literal["sewing_station","signature_order","fold_line","cut_line","corner_round","corner_punch"]
     x0: float
     y0: float
     x1: float

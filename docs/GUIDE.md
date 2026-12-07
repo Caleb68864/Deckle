@@ -647,6 +647,59 @@ Deckle builds do not understand card projects: they show no card entries and
 may discard the deck data if they save the project again. Open card projects
 only with a build that supports this format.
 
+#### Card sizes and cut aids
+
+| Key | Name | Inches (width × height) | Millimetres (width × height) | Points (width × height) |
+|---|---|---:|---:|---:|
+| `poker` | Poker | 2.5 × 3.5 | 63.5 × 88.9 | 180 × 252 |
+| `bridge` | Bridge | 2.25 × 3.5 | 57.15 × 88.9 | 162 × 252 |
+| `tarot` | Tarot | 2.75 × 4.75 | 69.85 × 120.65 | 198 × 342 |
+| `mini_us` | Mini (US) | 1.75 × 2.5 | 44.45 × 63.5 | 126 × 180 |
+| `mini_euro` | Mini Euro | — | 44 × 68 | 124.7 × 192.8 |
+
+**Where the sizes come from.** Poker (2.5 × 3.5 inches) and bridge (2.25 ×
+3.5 inches) follow usual trade sizes. The [Wikipedia article on the standard
+52-card deck](https://en.wikipedia.org/wiki/Standard_52-card_deck) notes that
+3.5 × 2.5 inches became standardised, while also saying there is no formal
+requirement for precise adherence. It gives bridge as 3.5 × 2.25 inches for
+one maker and 3.4–3.5 × 2.2–2.3 inches for others. Tarot (2.75 × 4.75 inches),
+Mini (US) (1.75 × 2.5 inches), and Mini Euro (44 × 68 mm) were supplied by
+the project owner; their published source has not been confirmed. Real decks
+vary by maker. Measure yours and use Custom.
+
+In the app, choose a size from **Card size** in the card layout panel. On the
+command line, `card-presets` lists the sizes and `card-apply SOURCE -o OUT
+--preset KEY` applies one to a card project.
+
+**Corner guides** are short ticks outside each card corner, showing where a
+rounded corner or punch may go. They need cut marks enabled. The corner radius
+(default 9 pt, one eighth inch, a convention) is shown on the cut-order sheet.
+Use `card-apply` with `--corner-guide rounded` or `--corner-guide punch` and
+`--corner-radius-mm MM`; `--cut-marks` enables cut marks. The guide settings
+are also available in the app under **Corner guides** and **Corner radius**.
+
+The **cut-order sheet** numbers all horizontal cuts from top to bottom, then
+all vertical cuts from left to right. For the default Letter deck, the full
+sheet has 10 cuts: 4 horizontal and 6 vertical. A partial last sheet can have
+fewer cards and a different cut plan. In the CLI, `card-cuts SOURCE -o
+OUT.pdf` writes the sheet; in the app, use **Save cut-order sheet**.
+
+The utilisation readout compares the current layout with cards rotated 90
+degrees. On the default Letter deck, 6 cards fit upright (56.2% used area) and
+8 rotated (74.9%); 100 cards take 17 sheets upright or 13 rotated.
+**Rotate cards 90 degrees** swaps card width and height and turns the faces;
+`card-apply SOURCE -o OUT --rotate-cards` does the same from the CLI. Whether
+the back orientation lands upright after turning the printed sheet has not
+been checked.
+
+> **What has not been verified**
+>
+> Not verified on paper: card sizes, corner guides and cut order have not been
+> checked against a real printer, guillotine or corner punch. Print one sheet
+> and test-cut before a full run. Card sizes, guides, cut order and the rotated
+> back orientation have not been checked on paper, with a guillotine or punch,
+> or on a real printer.
+
 ```mermaid
 flowchart TD
     A["Load paper as instructed"] --> B["Pass 1 — every front"]
@@ -1048,6 +1101,9 @@ server with no display libraries installed at all.
 | `profile list\|show\|set` | The calibrated printer profiles on this machine. Takes no `SOURCE` and no layout options. |
 | `calibration-sheet -o OUT.pdf` | Write the duplex calibration sheet to print, so a printer profile can be measured instead of guessed. Writes `OUT.portrait.pdf` and `OUT.landscape.pdf`. `--orientation {portrait,landscape,both}` (default `both`), `--paper WxH` (default `letter`), `--sheets N` (default `4`). Takes no `SOURCE`. See §7. |
 | `dummy -o OUT.pdf` | Write a numbered document whose only content is its own page order, for checking how an imposition folds on scrap. `--pages N` (default `16`) — here a *count*, not the page selection the layout options below describe, because `dummy` has no source to select from — and `--page-size WxH` (default `letter`). Takes no `SOURCE`. |
+| `card-presets` | List the available trading-card size presets; `--json` prints machine-readable output. |
+| `card-apply SOURCE -o OUT` | Apply card layout options to a card project and write the result. `--preset KEY` selects a size; `--cut-marks` enables cut marks; `--corner-guide {none,rounded,punch}` selects corner guides; `--corner-radius-mm MM` sets their radius; `--rotate-cards` turns the cards 90 degrees. |
+| `card-cuts SOURCE -o OUT.pdf` | Write a one-page numbered cut-order sheet; `--json` prints the cut summary instead. |
 
 `-o`, or `--output`, is the destination in every command that writes one, and
 it is required wherever writing a file is the point. Two commands make it
@@ -1115,6 +1171,18 @@ anything:
 | `--sewing-stations N` | `3` | Folio only. `0` disables the marks; a negative count is refused. Spreads that many ticks evenly between a 36pt inset at head and tail — a pamphlet stitch. |
 | `--stations Y,Y,Y` | unset | Folio only. Exactly where the sewing stations go, **measured up from the tail** — `0.5in,2in,2.25in,9.5in`. Wins over `--sewing-stations` when both are given. Even spacing describes a pamphlet stitch and nothing else: sewing on tapes needs a *pair* of stations either side of each tape at the tape's width, kettle stitches sit at a fixed inset from head and tail with the rest between them, and a long-stitch pattern is chosen for the cover. No integer produces any of those. Sorted and de-duplicated for you; a position that does not fall between the two edges of the sheet is refused rather than moved. The binding schedule lists every one of them. |
 | `--pages SPEC` | every page | Use only these pages of the source, counting from **1** as your PDF viewer does — `7-312`, `1,3`, `7-312,400`. A public-domain scan carries a scanner target, a bookplate and a colophon, and none of them belong in the book. The pages you leave out are marked *skipped*, not deleted: a `.deckle` written this way keeps the whole source and the decision, so reopening it shows what was excluded rather than a document that mysteriously starts at page 7. Applied before `--auto-crop`, so a scanner target's calibration bar cannot widen the measured ink extent of the book. Ignored for a `.deckle` source, which carries its own. |
+
+### Trading-card commands
+
+`card-presets` lists the available card dimensions and their sources. `card-apply`
+changes a card project and saves it to a new destination; its options include
+`--preset`, `--cut-marks`, `--corner-guide`, `--corner-radius-mm` and
+`--rotate-cards`. `card-cuts` writes a numbered cut-order sheet for the
+project. The commands and card guides carry this notice:
+
+> Not verified on paper: card sizes, corner guides and cut order have not been
+> checked against a real printer, guillotine or corner punch. Print one sheet
+> and test-cut before a full run.
 
 **Lengths** accept `in`, `pt`, `mm` or `cm`, with or without a space:
 `0.75in`, `18pt`, `5 mm`. A bare number means points.

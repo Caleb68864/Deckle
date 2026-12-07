@@ -55,6 +55,14 @@ def validate_card_deck(deck: CardDeck) -> None:
         raise ValueError("border and cut marks settings must be true or false")
     if settings.fit not in ("contain", "cover"):
         raise ValueError("image fit must be contain or cover")
+    if settings.corner_guide not in ("none", "rounded", "punch"):
+        raise ValueError("corner guide must be none, rounded or punch")
+    _finite_number("corner radius", settings.corner_radius_pt, strictly_positive=True)
+    if settings.corner_guide != "none":
+        if settings.corner_radius_pt >= min(settings.width_pt, settings.height_pt) / 2:
+            raise ValueError("corner radius must be less than half the smaller card dimension")
+        if not settings.cut_marks:
+            raise ValueError("corner guides need cut marks turned on")
 
     by_id: dict[str, CardAsset] = {}
     for asset in deck.assets:

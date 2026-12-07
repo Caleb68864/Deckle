@@ -133,6 +133,13 @@ EXEMPT: dict[str, str] = {
     # named thing is really there.
     "--auto-crop": "the Crop tab's 'Measure crop from the ink' button",
     "--auto-crop-margin": "part of the same button's measurement",
+    # Card projects: these live on the Card layout panel, not the book layout panel this
+    # file maps, so they are exempt here with the control that carries each one.
+    "--preset": "card projects: the Card layout panel's Card size menu",
+    "--corner-guide": "card projects: the Card layout panel's Corner guides menu",
+    "--corner-radius-mm": "card projects: the Card layout panel's Corner radius field (in pt)",
+    "--cut-marks": "card projects: the Card layout panel's Cut marks checkbox",
+    "--rotate-cards": "card projects: the Card layout panel's Rotate cards 90 degrees button",
 }
 
 #: Flags expected to be reachable through a control on the layout panel,

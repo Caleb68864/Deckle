@@ -33,9 +33,12 @@ modules sit underneath all of it.
 
    core.models
    core.cards
+   core.card_presets
    core.card_import
    core.card_pairing
    core.card_layout
+   core.card_cuts
+   core.card_utilisation
    core.planning
    core.loader
    core.layout
