@@ -462,6 +462,8 @@ Branch `harden/2026-12-14`. Every remaining row above needs paper, a printer or
 the owner, so a read-only hunt reproduced these. All open; fixes go through a
 Luna spec queue, each with a test that fails on the old code.
 
+**Checkpoint 2026-12-14 (resume from here).** Worktree `/home/caleb/Projects/Deckle-wt-1214`, branch `harden/2026-12-14` (pushed; no PR yet). Done: nothing merged, no PRs. Luna queue `project/specs-1214/` (specs 01 CLI overwrite/empty/bounds/card-cuts wording = BH19, BH21, BH22 part, BH25a; 02 NaN/inf + BOM = BH20, BH24; 03 range bounds + ASCII digits = BH22, BH25b; 04 TIFF no-dpi = BH23) was launched and is **running** (state files in `project/specs-1214/state/`; uncommitted Luna edits live in that worktree). Resume: `python3 /home/caleb/Projects/codex-luna/run_specs.py --repo /home/caleb/Projects/Deckle-wt-1214 --specs project/specs-1214 --jobs 4` (add `--retry-failed` if needed), then `--audit 5`, then full suite with `QT_QPA_PLATFORM=offscreen /home/caleb/Projects/Deckle/.venv/bin/python -m pytest -q --deselect tests/test_run_sh.py::test_it_actually_runs_the_cli` from the worktree (baseline: 2736+ passed, 22 skipped, before the queue), then PR and mark BH19-BH25 done. Audit result: not yet run.
+
 | ID | Finding | Status |
 |---|---|---|
 | **BH19** | **`export`/`impose`/`print` on a `.deckle` can overwrite a source PDF the project references.** `cli/commands.py` `_cmd_export`, `_cmd_impose`, `_cmd_print` guard `-o` only against `args.source` (the `.deckle`); the GUI (`app/exporting.py`) checks every source. Measured: `export p.deckle -o a.pdf` rewrote `a.pdf` (sha changed) and said "wrote". Fix: check `-o`, each `--split` and `--pass` path against every non-blank page's source path with `output_path_problem`. | open |
