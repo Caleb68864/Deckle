@@ -477,3 +477,11 @@ Open decisions this order needs from the owner:
 - F9: wire hardware duplex now (with the two recorded questions answered by assumption) or leave it dark?
 - ~~B26: should image-folder imports spool the normalised PDF beside the project instead of the evicting temp cache?~~ Half answered 2026-09-09: **not** the evicting temp cache, which was deleting saved projects' sources. It now goes to a durable `data_dir("imported")`. Whether it should additionally go *beside the project* -- making a `.deckle` portable to another machine -- is still open, and is now a feature question rather than a bug.
 - F13: is Linux a target, and if so which format?
+
+
+## CI failure audit 2026-12-14
+
+Runs since 2026-11-02 (`tests`): 4 failures, 0 cancelled.
+- (b/d) 11-02: real-window subprocess probes hit their 120 s timeout on a loaded runner (main after #1, and PR `fix/real-window-test-timeouts`); fixed in that PR by giving the probes their own recovery, not a bigger timeout.
+- (a) 11-02: atomic-write durability tests, fixed in the roadmap PR. (d) 11-09 `wip:` push, log not found (platform blip).
+- Workflow fix (PR `ci/concurrency-2026-12-14`): `concurrency` now cancels only superseded pull-request runs; a push to the default branch gets its own group (run id) and is never cancelled. 
