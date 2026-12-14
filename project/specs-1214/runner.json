@@ -1,0 +1,5 @@
+{
+  "test_command": ["/home/caleb/Projects/Deckle/.venv/bin/python","-m","pytest","-q","--tb=short","--no-header","-p","no:cacheprovider","--deselect","tests/test_run_sh.py::test_it_actually_runs_the_cli"],
+  "test_env": {"PYTHONPATH": "/home/caleb/Projects/Deckle-wt-1214", "QT_QPA_PLATFORM": "offscreen", "PYTHONDONTWRITEBYTECODE": "1"},
+  "integration_paths": "only the files each spec lists under Allowed files"
+}
