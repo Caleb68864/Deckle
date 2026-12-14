@@ -41,6 +41,7 @@ from __future__ import annotations
 
 import types
 import typing
+import math
 from typing import Any
 
 __all__ = ["describes", "describe", "check_values", "StoredValueError"]
@@ -106,7 +107,11 @@ def describes(value: Any, hint: Any) -> bool:
     if hint is int:
         return isinstance(value, int) and not isinstance(value, bool)
     if hint is float:
-        return isinstance(value, (int, float)) and not isinstance(value, bool)
+        return (
+            isinstance(value, (int, float))
+            and not isinstance(value, bool)
+            and math.isfinite(value)
+        )
     if hint is type(None):
         return value is None
     return isinstance(value, hint)

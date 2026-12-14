@@ -193,7 +193,7 @@ def _parse_dpi(value: str) -> int:
     :raises argparse.ArgumentTypeError: not a whole number in that range.
     """
     text = value.strip()
-    if not text.isdigit() or not 1 <= int(text) <= MAX_PREVIEW_DPI:
+    if not (text.isascii() and text.isdigit()) or not 1 <= int(text) <= MAX_PREVIEW_DPI:
         raise argparse.ArgumentTypeError(
             f"invalid dpi {value!r}: expected a whole number from 1 to "
             f"{MAX_PREVIEW_DPI}"
@@ -213,7 +213,7 @@ def _parse_station_count(value: str) -> int:
     :raises argparse.ArgumentTypeError: not a whole number, or negative.
     """
     text = value.strip()
-    if not text.isdigit():
+    if not (text.isascii() and text.isdigit()):
         raise argparse.ArgumentTypeError(
             f"invalid sewing stations {value!r}: expected a whole number of "
             "stations, 0 for none"
@@ -236,7 +236,9 @@ def _parse_signature_lengths(value: str) -> tuple[int, ...]:
         the pages have been read.
     """
     items = [item.strip() for item in value.split(",")]
-    if not value.strip() or any(not item.isdigit() for item in items):
+    if not value.strip() or any(
+        not (item.isascii() and item.isdigit()) for item in items
+    ):
         raise argparse.ArgumentTypeError(
             f"invalid signatures {value!r}: expected sheet counts separated "
             "by commas, such as 10,10,8"

@@ -640,10 +640,11 @@ def _scan_image_dir(dir_path: str) -> tuple[list[str], list[str]]:
 def _image_dpi(image_path: str) -> tuple[float, float] | None:
     with Image.open(image_path) as img:
         dpi = img.info.get("dpi")
+        resolution_unit = img.info.get("resolution_unit")
     if not dpi:
         return None
     x, y = dpi
-    if not x or not y:
+    if resolution_unit == 1 or x <= 1 or y <= 1:
         return None
     return (float(x), float(y))
 

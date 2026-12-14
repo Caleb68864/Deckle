@@ -42,6 +42,7 @@ from deckle.core.loader import (
     load_pdf,
 )
 from deckle.core.models import LayoutSettings, Project, SourcePage
+from deckle.core.models import is_blank_page
 from deckle.core.card_layout import card_grid, impose_cards
 from deckle.core.cards import active_copy_count, card_output_problems, project_source_pages
 from deckle.core.outputs import describe_write_failure, output_path_problem
@@ -170,7 +171,7 @@ def _cmd_card_cuts(args: argparse.Namespace) -> int:
     from deckle.core.models import CardDeck
 
     if not _is_project_file(args.source):
-        print("error: card-apply works on card projects", file=sys.stderr)
+        print("error: card-cuts works on card projects", file=sys.stderr)
         return 1
     if report._report_output_problem(args.output, args.source):
         return 1
@@ -178,7 +179,7 @@ def _cmd_card_cuts(args: argparse.Namespace) -> int:
     if project is None:
         return 1
     if project.kind != "cards" or not isinstance(project.card_deck, CardDeck):
-        print("error: card-apply works on card projects", file=sys.stderr)
+        print("error: card-cuts works on card projects", file=sys.stderr)
         return 1
     for source in project_source_pages(project):
         problem = output_path_problem(args.output, source.ref.path)
@@ -903,6 +904,10 @@ def _export_split(plan, args, profile, back_offset, offset_source) -> int:
     for path in paths:
         if report._report_output_problem(path, args.source):
             return 1
+        # Source paths come from the resolved project pages, not its .deckle wrapper.
+        for page in getattr(args, "_resolved_pages", ()):
+            if not page.skipped and not is_blank_page(page) and report._report_output_problem(path, page.ref.path):
+                return 1
     print_pass = None
     for path, signature in zip(paths, plan.signatures):
         selection = list(signature.sheet_indices)
@@ -953,10 +958,17 @@ def _cmd_export(args: argparse.Namespace) -> int:
     if resolved is None:
         return 1
     pages, settings = resolved
+    args._resolved_pages = pages
 
     plan = _impose_or_report(pages, settings)
     if plan is None:
         return 1
+    if not plan.sheets and not getattr(args, "dry_run", False):
+        print("error: nothing to print: every page is skipped or the project has no pages", file=sys.stderr)
+        return 1
+    for page in pages:
+        if not page.skipped and not is_blank_page(page) and report._report_output_problem(args.output, page.ref.path):
+            return 1
     report._emit_warnings(pages, plan)
 
     problem = _signature_request_problem(plan, args)
@@ -1075,10 +1087,17 @@ def _cmd_impose(args: argparse.Namespace) -> int:
     if resolved is None:
         return 1
     pages, settings = resolved
+    args._resolved_pages = pages
 
     plan = _impose_or_report(pages, settings)
     if plan is None:
         return 1
+    if not plan.sheets and not getattr(args, "dry_run", False):
+        print("error: nothing to print: every page is skipped or the project has no pages", file=sys.stderr)
+        return 1
+    for page in pages:
+        if not page.skipped and not is_blank_page(page) and report._report_output_problem(args.output, page.ref.path):
+            return 1
     report._emit_warnings(pages, plan)
 
     if getattr(args, "dry_run", False):
@@ -1264,6 +1283,9 @@ def _cmd_dummy(args: argparse.Namespace) -> int:
 
     if report._report_output_problem(args.output):
         return 1
+    if args.pages > 10000:
+        print("error: pages must be at most 10000", file=sys.stderr)
+        return 1
     try:
         make_numbered_pdf(args.output, args.pages, args.page_size)
     except OSError as exc:
@@ -1313,6 +1335,9 @@ def _cmd_calibration_sheet(args: argparse.Namespace) -> int:
         else (args.orientation,)
     )
     targets = [(name, _pass_output_path(args.output, name)) for name in wanted]
+    if args.sheets > 10000:
+        print("error: sheets must be at most 10000", file=sys.stderr)
+        return 1
 
     # Every path checked before anything is written, so a mistyped second
     # destination does not leave one orientation on disk and the other
@@ -1782,6 +1807,10 @@ def _cmd_print(args: argparse.Namespace) -> int:
             if plan is None: return 1
             report._emit_warnings(pages, plan)
 
+        if not plan.sheets and not getattr(args, "dry_run", False):
+            print("error: nothing to print: every page is skipped or the project has no pages", file=sys.stderr)
+            return 1
+
         selection = args.sheets
         if selection is not None and report._report_missing_sheets(
             plan, selection, len(plan.sheets)
@@ -1805,6 +1834,9 @@ def _cmd_print(args: argparse.Namespace) -> int:
             for path in planned:
                 if any(report._report_output_problem(path, asset.ref.path) for asset in sources): return 1
                 if report._report_output_problem(path, args.source): return 1
+                for page in pages:
+                    if not page.skipped and not is_blank_page(page) and report._report_output_problem(path, page.ref.path):
+                        return 1
             for print_pass, path in zip(passes, planned):
                 try:
                     export_plan(

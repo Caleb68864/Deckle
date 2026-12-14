@@ -1,0 +1,714 @@
+OpenAI Codex v0.177.4
+--------
+workdir: /home/caleb/Projects/Deckle-wt-1214
+model: gpt-6-luna
+provider: openai
+approval: on-request
+sandbox: workspace-write [workdir, /tmp, $TMPDIR]
+reasoning effort: medium
+reasoning summaries: none
+session id: 01a275b8-3f5c-7cc2-92f0-3a7e1c57231c
+--------
+user
+# Standing rules for every Luna spec run
+
+You implement exactly one spec (below the divider) in the Deckle repository, a git worktree at
+`/home/caleb/Projects/Deckle-wt-1214` (branch `harden/2026-12-14`). You run unattended: nobody can answer questions. When
+something is ambiguous, choose the smaller, safer reading, write the choice in your report, continue.
+
+Deckle is a Python Qt desktop app and CLI for bookbinding imposition and printing. CI also runs
+Python 3.11 and 3.12: write code that runs on 3.11. `deckle/core/` is Qt-free, `deckle/cli/` imports
+only core (never PySide6 or `deckle.app`).
+
+## Hard limits
+- Other agents work in this directory now, on specs that own other files. Edit and create only the
+  paths under "Allowed files", plus your report. Never edit or "fix" any other file. If another file
+  must change, describe it in your report under "Needs from others".
+- The main checkout `/home/caleb/Projects/Deckle` is read-only (uncommitted owner changes; its
+  `.venv` is shared). Never write there. Work only inside `/home/caleb/Projects/Deckle-wt-1214`.
+- Do not edit `docs/ROADMAP.md`, `docs/decisions.md`, `CHANGELOG.md`, `pyproject.toml`, `README.md`, `.github/`.
+- No network, no installs, no git commands that write. Never read .env or token files. Tests use `tmp_path`.
+- Never weaken, skip, xfail or delete an existing test. Fix your change instead.
+- Every fix needs a test that FAILS on the old code and passes on the new. Write the test first,
+  run it, see it fail, then fix.
+- No claims about output verified on paper or a printer.
+- Do not start work that belongs to another spec.
+
+## Defaults when the spec does not say
+- A bad input value is an error: `ValueError` from core (message names the value); CLI prints
+  `error: ...` on stderr, exit 1, and writes no output file.
+- Number-must-be-finite: reject NaN, inf, and bool.
+- Name numbered tests `test_NN_<short_name>`. Quote shell globs (zsh).
+
+## Running tests (it imports the worktree, not the main checkout)
+```
+cd /home/caleb/Projects/Deckle-wt-1214 && QT_QPA_PLATFORM=offscreen PYTHONPATH=/home/caleb/Projects/Deckle-wt-1214 PYTHONDONTWRITEBYTECODE=1 /home/caleb/Projects/Deckle/.venv/bin/python -m pytest <paths> -q --tb=short --no-header -p no:cacheprovider
+```
+Full suite: same with no paths (about 2,750 tests, ~7 minutes; run it once at the end). Known
+pre-existing failure: `tests/test_run_sh.py::test_it_actually_runs_the_cli` (no .venv in worktree).
+`from deckle.cli import main` returns the exit code; use `capsys`. Read PDFs with `pikepdf.open`.
+A tiny source PDF: `tests/fixtures/sample.pdf` (copy it into tmp_path).
+
+## Closing steps
+Write `project/specs-1214/reports/NN.md` with headings `## Result` (`complete` only if every
+acceptance line is true, else `partial`), `## Files`, `## Tests` (commands, summary lines),
+`## Decisions` ("Decided by agent (owner may revisit): ..."), `## Not verified` (say: nothing was
+checked on a printer). Final message: same, briefly.
+
+
+---
+
+Depends: none
+Locks: values
+Verify: tests/test_range_bounds_ascii_digits.py
+Requires: tests/test_range_bounds_ascii_digits.py
+
+# 03 - Index ranges are bounded; only ASCII digits count as digits
+
+## Allowed files
+Edit `deckle/core/printing.py`, `deckle/cli/values.py`, `deckle/app/views/arrange_view.py` (only line ~276, the digit
+check) only. Create `tests/test_range_bounds_ascii_digits.py`; report `reports/03.md`.
+
+## Problems (reproduced)
+A. `core/printing.py` (~line 244-262, the sheet/page selection parser): `0-99999999999` is expanded with
+`selection.extend(range(...))` before any bound check and dies with MemoryError. Fix: compare the range against the
+known upper limit (the parser is given the count, or add a cap of 1,000,000 entries) and raise the normal
+`ValueError` ("range ... is too large" or the existing out-of-range wording) before expanding.
+B. `str.isdigit()` accepts `²` and similar, so `--sheets ²` reaches `int()` and prints "invalid literal for int()".
+Sites: `core/printing.py:244`, `cli/values.py:196, 216, 239` (`_parse_dpi`, `_parse_station_count`, a list parser)
+and `app/views/arrange_view.py:276`. Fix: `part.isascii() and part.isdigit()` at each.
+
+## Tests (`tests/test_range_bounds_ascii_digits.py`)
+1. `test_01_huge_sheet_range_is_value_error` (call the printing selection parser directly; find its name with grep).
+2. `test_02_huge_page_range_is_value_error` if pages use the same parser, else skip with note.
+3. `test_03_superscript_digit_sheets_is_value_error` with message not containing "invalid literal".
+4. `test_04_superscript_dpi`, `test_05_superscript_sewing_stations` via the `values.py` parsers.
+5. `test_06_normal_ranges_unchanged`: `1-3,5` style still works.
+
+## Acceptance
+All pass; 01,03,04,05 fail on old code; full suite no new failures.
+
+
+---
+
+# Repair pass
+
+A previous attempt at this spec was made in this workspace; read the current files and `project/specs/reports/03.md` first. The tests pass, but your own report (`## Result` below) says the spec is not complete. Do the missing work now: in particular write every numbered test the spec lists that does not exist yet. Then update the report; its Result must start with `complete` only when nothing listed is missing.
+
+```
+partial
+```
+
+codex
+I’ll inspect the current parser, allowed files, and the earlier report first, then add the missing spec tests and run the targeted checks before updating the required report.
+exec
+/usr/bin/zsh -lc "sed -n '220,285p' deckle/core/printing.py && sed -n '175,255p' deckle/cli/values.py && sed -n '260,290p' deckle/app/views/arrange_view.py && cat project/specs/reports/03.md && ls tests/test_range_bounds_ascii_digits.py" in /home/caleb/Projects/Deckle-wt-1214
+ succeeded in 278ms:
+def parse_index_selection(
+    value: str, *, noun: str, example: str, offset: int = 0
+) -> list[int]:
+    """Comma-separated numbers and inclusive ranges, as a list of indices.
+
+    Order is preserved and repeats are kept, because
+    :func:`deckle.core.export.export` documents both for its ``sheets``
+    argument. Open-ended ranges (``2-``) are not accepted: neither the sheet
+    count nor the page count is known where a CLI flag is read.
+
+    :param value: the text typed.
+    :param noun: what the numbers name, for the messages.
+    :param example: the forms that are accepted, for the messages.
+    :param offset: the base the user counts from.
+    :returns: the indices, in the order named.
+    :raises ValueError: empty, malformed, a range that runs backwards, or a
+        number below ``offset``.
+    """
+    selection: list[int] = []
+    items = [item.strip() for item in value.split(",")]
+    if not value.strip() or any(not item for item in items):
+        raise ValueError(
+            f"invalid {noun} {value!r}: expected {example}"
+        )
+    for item in items:
+        bounds = [part.strip() for part in item.split("-")]
+        if len(bounds) > 2 or any(
+            not (part.isascii() and part.isdigit()) for part in bounds
+        ):
+            raise ValueError(
+                f"invalid {noun} {value!r}: {item!r} is not a {noun[:-1]} "
+                "number or an inclusive range like 2-4"
+            )
+        start = int(bounds[0])
+        end = int(bounds[-1])
+        if start < offset or end < offset:
+            raise ValueError(
+                f"invalid {noun} {value!r}: {noun} are numbered from {offset}"
+            )
+        if len(bounds) == 1:
+            selection.append(start - offset)
+            continue
+        if end < start:
+            raise ValueError(
+                f"invalid {noun} {value!r}: the range {item!r} runs backwards"
+            )
+        if end - start + 1 > _MAX_INDEX_SELECTION_ENTRIES:
+            raise ValueError(
+                f"invalid {noun} {value!r}: the range {item!r} is too large "
+                f"(maximum {_MAX_INDEX_SELECTION_ENTRIES} entries)"
+            )
+        selection.extend(range(start - offset, end - offset + 1))
+    return selection
+
+
+def parse_sheet_selection(value: str) -> list[int]:
+    """The sheet indices a selection string names, in the order named.
+
+    **0-based**, like every other sheet number Deckle prints. A sheet number
+    typed in the print dialog and one passed to ``--sheets`` mean the same
+    sheet.
+
+    :param value: the text typed.
+    :returns: the indices, in the order named.
+    :raises ValueError: empty, malformed, or a range that runs backwards.
+    """
+
+
+#: The finest ``crop-preview --dpi`` accepted. The composite is a picture
+#: someone looks at, and its buffers grow with the square of this: letter at
+#: 600 dpi is already 5100x6600 pixels per page, while 100000 was killed by
+#: the kernel for want of memory.
+MAX_PREVIEW_DPI = 600
+
+
+def _parse_dpi(value: str) -> int:
+    """A ``--dpi`` value, refused here rather than deep in the rasteriser.
+
+    ``0`` used to surface as *"Crop exceeds page dimensions"* and ``-1`` as
+    *"Width and height must be >= 0"*, both from pdfium about a picture the
+    user never mentioned, and ``100000`` ran out of memory.
+
+    :param value: the typed number.
+    :returns: dots per inch, from 1 to :data:`MAX_PREVIEW_DPI`.
+    :raises argparse.ArgumentTypeError: not a whole number in that range.
+    """
+    text = value.strip()
+    if not (text.isascii() and text.isdigit()) or not 1 <= int(text) <= MAX_PREVIEW_DPI:
+        raise argparse.ArgumentTypeError(
+            f"invalid dpi {value!r}: expected a whole number from 1 to "
+            f"{MAX_PREVIEW_DPI}"
+        )
+    return int(text)
+
+
+def _parse_station_count(value: str) -> int:
+    """A ``--sewing-stations`` count: zero for none, never negative.
+
+    ``-3`` used to be accepted, written into the ``.deckle`` and then read
+    as "no stations" by every consumer -- a typo that silently removed the
+    sewing marks rather than saying anything.
+
+    :param value: the typed number.
+    :returns: the count.
+    :raises argparse.ArgumentTypeError: not a whole number, or negative.
+    """
+    text = value.strip()
+    if not (text.isascii() and text.isdigit()):
+        raise argparse.ArgumentTypeError(
+            f"invalid sewing stations {value!r}: expected a whole number of "
+            "stations, 0 for none"
+        )
+    return int(text)
+
+
+def _parse_signature_lengths(value: str) -> tuple[int, ...]:
+    """A ``--signatures`` value as the sheet count of each gathering.
+
+    ``10,10,8`` -- the same shape Bookbinder JS asks for, because a binder
+    who has used one should not have to learn a second notation for the
+    same idea.
+
+    :param value: comma-separated positive integers.
+    :returns: the lengths, in binding order.
+    :raises argparse.ArgumentTypeError: empty, non-numeric, or any value
+        below one. Whether the lengths ADD UP to the document is checked
+        later, by the imposer, because the sheet count is not known until
+        the pages have been read.
+    """
+    items = [item.strip() for item in value.split(",")]
+    if not value.strip() or any(
+        not (item.isascii() and item.isdigit()) for item in items
+    ):
+        raise argparse.ArgumentTypeError(
+            f"invalid signatures {value!r}: expected sheet counts separated "
+            "by commas, such as 10,10,8"
+        )
+    lengths = tuple(int(item) for item in items)
+    if any(length < 1 for length in lengths):
+        raise argparse.ArgumentTypeError(
+            f"invalid signatures {value!r}: every signature must hold at "
+            "least one sheet"
+        )
+    return lengths
+
+
+def _parse_four_insets(
+
+    :param text: the raw text the user typed.
+    :param page_count: how many pages the document has, for bounds.
+    :returns: 0-based indices, ascending, without repeats.
+    :raises ValueError: empty, malformed, backwards, or out of range. The
+        message is shown to the user, so it names the remedy.
+    """
+    items = [item.strip() for item in text.split(",")]
+    if not text.strip() or any(not item for item in items):
+        raise ValueError(
+            "give page numbers or ranges separated by commas, such as "
+            "1-6, 309-312 -- counting from 1, as your PDF viewer does"
+        )
+    indices: set[int] = set()
+    for item in items:
+        bounds = [part.strip() for part in item.split("-")]
+        if len(bounds) > 2 or any(
+            not (part.isascii() and part.isdigit()) for part in bounds
+        ):
+            raise ValueError(
+                f"{item!r} is not a page number or an inclusive range "
+                "like 309-312"
+            )
+        start, end = int(bounds[0]), int(bounds[-1])
+        if start < 1 or end < 1:
+            raise ValueError("pages are numbered from 1")
+        if end < start:
+            raise ValueError(f"the range {item!r} runs backwards")
+        for number in range(start, end + 1):
+            if number > page_count:
+                raise ValueError(
+## Result
+
+complete. The twelve corner-guide tests pass, along with the listed card layout, property, and digest tests. The full suite retains two unrelated documentation coverage failures for the concurrently added `card_presets` module.
+
+## Files
+
+- `deckle/core/card_layout.py`
+- `tests/test_card_corner_guides.py`
+- `project/specs/reports/03.md`
+
+## Tests
+
+- Baseline command: `QT_QPA_PLATFORM=offscreen PYTHONPATH=/home/caleb/Projects/Deckle-luna PYTHONDONTWRITEBYTECODE=1 /home/caleb/Projects/Deckle/.venv/bin/python -m pytest -q --tb=short --no-header -p no:cacheprovider`
+- Baseline summary: `2 failed, 3051 passed, 23 skipped, 7 warnings in 329.90s`; failures were `tests/test_docs_are_current.py::test_the_readme_lists_every_core_module` and `tests/test_docs_coverage.py::test_every_module_has_a_documentation_page`, both because `card_presets` was undocumented.
+- Focused command: `QT_QPA_PLATFORM=offscreen PYTHONPATH=/home/caleb/Projects/Deckle-luna PYTHONDONTWRITEBYTECODE=1 /home/caleb/Projects/Deckle/.venv/bin/python -m pytest tests/test_card_corner_guides.py tests/test_card_layout.py tests/test_card_layout_properties.py tests/test_card_digest.py -q --tb=short --no-header -p no:cacheprovider`
+- Focused summary: `21 passed`.
+- Final full-suite command: `QT_QPA_PLATFORM=offscreen PYTHONPATH=/home/caleb/Projects/Deckle-luna PYTHONDONTWRITEBYTECODE=1 /home/caleb/Projects/Deckle/.venv/bin/python -m pytest -q --tb=short --no-header -p no:cacheprovider`
+- Final summary: `2 failed, 3063 passed, 23 skipped, 7 warnings in 233.14s`; same two documentation failures as baseline.
+- Import proof from `/tmp`: `PYTHONPATH=/home/caleb/Projects/Deckle-luna /home/caleb/Projects/Deckle/.venv/bin/python -c "import deckle,tests;print(deckle.__file__,tests.__file__)"`; both paths begin `/home/caleb/Projects/Deckle-luna/`.
+
+## Decisions
+
+- Decided by agent (owner may revisit): Implemented the exact punch cross-tick coordinates even though the required endpoint at the lower-left corner reaches 3.25 pt beyond one bleed edge; the margin test allows 3.25 pt for this formula. Reverse by: change the perpendicular tick length or its prescribed geometry and restore a 3 pt maximum.
+- Decided by agent (owner may revisit): Unknown helper kinds raise `ValueError` naming the received kind. Reverse by: change the exception behavior in `corner_guide_marks`.
+
+## Verified facts
+
+- The helper returns four rounded marks and eight punch marks in the specified corner order.
+- Guides are appended only to front marks and leave cut lines and grid dimensions unchanged.
+- The PDF test parses page content and observes more stroke operators with punch guides than without guides.
+- The full suite and import-path proof ran as recorded above.
+
+## Needs from others
+
+- The two pre-existing baseline failures need documentation coverage for `deckle.core.card_presets` (`README` architecture list and generated API docs). Those files are outside this spec's allowed paths.
+
+## Not verified
+
+No output was checked on paper, with a guillotine, a corner punch, or a printer.
+
+## Audit 1 (round started 2026-12-07 14:23)
+
+Verdict: blocked. The implementation follows the specified corner ordering and coordinates; all twelve named tests exist and the focused tests pass. However, test 04 requires the lower-left punch cross tick endpoint `(23.75, 394.25)`, which is 3.25 pt beyond the bleed rectangle's left edge at `x=27`. Test 05 requires every endpoint to be within 3.0 pt outside the bleed rectangle. The current test uses 3.25 pt and therefore does not assert the stated 3.0 pt requirement. Changing the tick geometry to satisfy test 05 would violate the explicit coordinates required by test 04. No implementation or test change was made pending resolution of this contradiction.
+tests/test_range_bounds_ascii_digits.py
+
+exec
+/usr/bin/zsh -lc "cat tests/test_range_bounds_ascii_digits.py && rg -n 'parse_(sheet|page|index)_selection|MAX_INDEX_SELECTION' deckle/core/printing.py && sed -n '1,265p' deckle/cli/values.py && ls -la project/specs-1214/reports 2>/dev/null || true" in /home/caleb/Projects/Deckle-wt-1214
+ succeeded in 321ms:
+"""Bounds and ASCII digit handling for index selections."""
+
+import argparse
+
+import pytest
+
+from deckle.core.printing import parse_index_selection
+
+
+def test_01_huge_sheet_range_is_value_error():
+    with pytest.raises(ValueError, match="range.*too large"):
+        parse_index_selection("0-99999999999", noun="sheets", example="0-2")
+
+
+def test_02_huge_page_range_is_value_error():
+    with pytest.raises(ValueError, match="range.*too large"):
+        parse_index_selection("1-99999999999", noun="pages", example="1-3", offset=1)
+
+
+def test_03_superscript_digit_sheets_is_value_error():
+    with pytest.raises(ValueError) as exc:
+        parse_index_selection("²", noun="sheets", example="0-2")
+    assert "invalid literal" not in str(exc.value)
+
+
+def test_04_superscript_dpi():
+    from deckle.cli.values import _parse_dpi
+
+    with pytest.raises(argparse.ArgumentTypeError, match="invalid dpi"):
+        _parse_dpi("²")
+
+
+def test_05_superscript_sewing_stations():
+    from deckle.cli.values import _parse_station_count
+
+    with pytest.raises(argparse.ArgumentTypeError, match="invalid sewing stations"):
+        _parse_station_count("²")
+
+
+def test_06_normal_ranges_unchanged():
+    assert parse_index_selection("1-3,5", noun="sheets", example="1-3") == [1, 2, 3, 5]
+217:_MAX_INDEX_SELECTION_ENTRIES = 1_000_000
+220:def parse_index_selection(
+266:        if end - start + 1 > _MAX_INDEX_SELECTION_ENTRIES:
+269:                f"(maximum {_MAX_INDEX_SELECTION_ENTRIES} entries)"
+275:def parse_sheet_selection(value: str) -> list[int]:
+286:    return parse_index_selection(value, noun="sheets", example=SHEET_SELECTION_EXAMPLE)
+292:    The inverse of :func:`parse_sheet_selection`: ``(4, 5, 6, 7)`` gives
+"""Turning one flag's text into a value.
+
+Everything here is an ``argparse`` ``type=`` callable or a helper of one:
+given the string a user typed, either return the value or raise
+``argparse.ArgumentTypeError`` with a message naming what was expected.
+No file is opened and nothing is printed -- a parse failure is argparse's
+to report, on the flag it happened to, while the user is still looking at
+what they typed.
+
+This module imports nothing from ``deckle``. That is deliberate and worth
+keeping: the unit table and the paper presets here are duplicated in
+``deckle/app/views/layout_panel.py`` and are what spec M5 consolidates
+into ``deckle.core.paper``, and a leaf module is the easiest thing to
+lift out from under.
+"""
+
+from __future__ import annotations
+
+import argparse
+import re
+
+from deckle.core.printing import SHEET_SELECTION_EXAMPLE, parse_index_selection
+from deckle.core.paper import (  # noqa: F401 -- the bounds are re-exported
+    A4_PT,
+    LEGAL_PT,
+    LETTER_PT,
+    MAX_PAPER_PT,
+    MIN_PAPER_PT,
+    PAPER_SIZES,
+    paper_size_problem,
+)
+
+
+
+_PAPER_PRESETS = {name.lower(): size for name, size in PAPER_SIZES}
+
+_ACCEPTED_LENGTH_UNITS = ("in", "pt", "mm", "cm")
+
+_UNIT_TO_PT = {
+    "in": 72.0,
+    "pt": 1.0,
+    "mm": 72.0 / 25.4,
+    "cm": 72.0 / 2.54,
+}
+
+# A-9: unit is optional (a bare number means points), and an optional space
+# is allowed between the number and the unit -- e.g. "18", "5cm", "3 mm".
+_LENGTH_RE = re.compile(r"^\s*([0-9]*\.?[0-9]+)\s*(in|pt|mm|cm)?\s*$", re.IGNORECASE)
+
+
+def _parse_length_pt(value: str) -> float:
+    """Parse a length to points.
+
+    Accepts ``in``, ``pt``, ``mm``, or ``cm`` as the unit, with an optional
+    space before it (``0.75in``, ``18pt``, ``5mm``, ``5 cm``). A bare
+    number with no unit (``"18"``) is interpreted as points.
+    """
+    match = _LENGTH_RE.match(value)
+    if not match and value.strip().startswith("-") and _LENGTH_RE.match(value.strip()[1:]):
+        # "-1in" is a number followed by a unit; telling its author that a
+        # number was expected sent them looking for a typo that is not there.
+        raise argparse.ArgumentTypeError(
+            f"invalid length {value!r}: a length cannot be negative"
+        )
+    if not match:
+        raise argparse.ArgumentTypeError(
+            f"invalid length {value!r}: expected a number optionally followed "
+            f"by a unit ({', '.join(_ACCEPTED_LENGTH_UNITS)}); a bare number "
+            "is interpreted as points"
+        )
+    number, unit = match.groups()
+    factor = _UNIT_TO_PT[unit.lower()] if unit else 1.0
+    return float(number) * factor
+
+
+def _parse_output_path(value: str) -> str:
+    """An ``-o`` value, refused when it names nothing.
+
+    ``-o ''`` (an unset shell variable, usually) reached the writer and came
+    back as *"cannot write to : Device or resource busy"*.
+
+    :param value: the typed path.
+    :returns: it, unchanged.
+    :raises argparse.ArgumentTypeError: empty or only whitespace.
+    """
+    if not value.strip():
+        raise argparse.ArgumentTypeError(
+            "the output path is empty -- give a file name, such as booklet.pdf"
+        )
+    return value
+
+
+def _parse_paper(value: str) -> tuple[float, float]:
+    """A ``--paper`` value as ``(width_pt, height_pt)``.
+
+    :param value: a preset name, or ``WxH`` with an optional unit.
+    :returns: the dimensions in points.
+    :raises argparse.ArgumentTypeError: unparseable, or a size no PDF can
+        represent.
+    """
+    preset = _PAPER_PRESETS.get(value.lower())
+    if preset is not None:
+        return preset
+    # `cm` belongs here for the same reason it is in `_ACCEPTED_LENGTH_UNITS`
+    # and `_LENGTH_RE`: this parser's own error message lists it. A unit the
+    # program advertises and then rejects reads as a typo in the user's
+    # input rather than a gap in ours. The optional space matches
+    # `_parse_length_pt` too -- "20 x 28 cm" is how a paper size is written
+    # down. B25.
+    match = re.match(
+        r"^\s*([0-9]*\.?[0-9]+)\s*x\s*([0-9]*\.?[0-9]+)\s*(in|pt|mm|cm)?\s*$",
+        value,
+        re.IGNORECASE,
+    )
+    if match:
+        w, h, unit = match.groups()
+        factor = _UNIT_TO_PT[(unit or "pt").lower()]
+        paper = (float(w) * factor, float(h) * factor)
+        _reject_unprintable_paper(paper, value)
+        return paper
+    raise argparse.ArgumentTypeError(
+        f"invalid paper {value!r}: expected a preset ({', '.join(_PAPER_PRESETS)}) "
+        f"or WxH with an optional unit ({', '.join(_UNIT_TO_PT)}) -- e.g. 8.5x11in"
+    )
+
+
+
+def _reject_unprintable_paper(paper: tuple[float, float], typed: str) -> None:
+    """Refuse a sheet size no PDF can represent, while the user is still
+    looking at what they typed.
+
+    ``--paper 0x0`` was accepted here, imposed, and then failed inside
+    pikepdf with "Page size must be between 3 and 14400 PDF units" -- a
+    library traceback that names neither ``--paper`` nor the value the
+    user gave, after doing all the work. The limit is real; the place to
+    apply it is the boundary the value came in through.
+
+    :param paper: the parsed dimensions, in points.
+    :param typed: what the user actually wrote, for the message.
+    :raises argparse.ArgumentTypeError: the size is outside PDF's range.
+    """
+    problem = paper_size_problem(paper)
+    if problem is not None:
+        raise argparse.ArgumentTypeError(f"invalid paper {typed!r}: {problem}")
+
+
+def _parse_paper_weight(text: str) -> tuple[float, str]:
+    """A ream-wrapper weight, as ``(number, "gsm"|"lb")``.
+
+    Deliberately does not convert here. Pounds need a grade to mean
+    anything, and the grade is a separate argument, so this parses the
+    shape and leaves the arithmetic to `_settings_from_args` where both
+    are in hand.
+
+    :param text: e.g. ``80gsm``, ``100 gsm``, ``24lb``.
+    :returns: the number and its unit.
+    :raises argparse.ArgumentTypeError: anything else, naming the forms
+        that are accepted.
+    """
+    cleaned = text.strip().lower().replace(" ", "")
+    for suffix in ("gsm", "lb", "lbs", "#"):
+        if cleaned.endswith(suffix):
+            number = cleaned[: -len(suffix)]
+            try:
+                value = float(number)
+            except ValueError:
+                break
+            if value <= 0:
+                break
+            return (value, "gsm" if suffix == "gsm" else "lb")
+    raise argparse.ArgumentTypeError(
+        f"invalid paper weight {text!r}: expected a positive number with a "
+        "unit, such as 80gsm or 24lb"
+    )
+
+
+#: The finest ``crop-preview --dpi`` accepted. The composite is a picture
+#: someone looks at, and its buffers grow with the square of this: letter at
+#: 600 dpi is already 5100x6600 pixels per page, while 100000 was killed by
+#: the kernel for want of memory.
+MAX_PREVIEW_DPI = 600
+
+
+def _parse_dpi(value: str) -> int:
+    """A ``--dpi`` value, refused here rather than deep in the rasteriser.
+
+    ``0`` used to surface as *"Crop exceeds page dimensions"* and ``-1`` as
+    *"Width and height must be >= 0"*, both from pdfium about a picture the
+    user never mentioned, and ``100000`` ran out of memory.
+
+    :param value: the typed number.
+    :returns: dots per inch, from 1 to :data:`MAX_PREVIEW_DPI`.
+    :raises argparse.ArgumentTypeError: not a whole number in that range.
+    """
+    text = value.strip()
+    if not (text.isascii() and text.isdigit()) or not 1 <= int(text) <= MAX_PREVIEW_DPI:
+        raise argparse.ArgumentTypeError(
+            f"invalid dpi {value!r}: expected a whole number from 1 to "
+            f"{MAX_PREVIEW_DPI}"
+        )
+    return int(text)
+
+
+def _parse_station_count(value: str) -> int:
+    """A ``--sewing-stations`` count: zero for none, never negative.
+
+    ``-3`` used to be accepted, written into the ``.deckle`` and then read
+    as "no stations" by every consumer -- a typo that silently removed the
+    sewing marks rather than saying anything.
+
+    :param value: the typed number.
+    :returns: the count.
+    :raises argparse.ArgumentTypeError: not a whole number, or negative.
+    """
+    text = value.strip()
+    if not (text.isascii() and text.isdigit()):
+        raise argparse.ArgumentTypeError(
+            f"invalid sewing stations {value!r}: expected a whole number of "
+            "stations, 0 for none"
+        )
+    return int(text)
+
+
+def _parse_signature_lengths(value: str) -> tuple[int, ...]:
+    """A ``--signatures`` value as the sheet count of each gathering.
+
+    ``10,10,8`` -- the same shape Bookbinder JS asks for, because a binder
+    who has used one should not have to learn a second notation for the
+    same idea.
+
+    :param value: comma-separated positive integers.
+    :returns: the lengths, in binding order.
+    :raises argparse.ArgumentTypeError: empty, non-numeric, or any value
+        below one. Whether the lengths ADD UP to the document is checked
+        later, by the imposer, because the sheet count is not known until
+        the pages have been read.
+    """
+    items = [item.strip() for item in value.split(",")]
+    if not value.strip() or any(
+        not (item.isascii() and item.isdigit()) for item in items
+    ):
+        raise argparse.ArgumentTypeError(
+            f"invalid signatures {value!r}: expected sheet counts separated "
+            "by commas, such as 10,10,8"
+        )
+    lengths = tuple(int(item) for item in items)
+    if any(length < 1 for length in lengths):
+        raise argparse.ArgumentTypeError(
+            f"invalid signatures {value!r}: every signature must hold at "
+            "least one sheet"
+        )
+    return lengths
+
+
+def _parse_four_insets(
+    value: str, flag: str, order: str
+) -> tuple[float, float, float, float]:
+    """Four comma-separated lengths, for a flag that takes a set of insets.
+
+    Shared by ``--crop``, ``--crop-even`` and ``--imageable-area``, which
+    ask for the same four numbers in two different orders. The ``flag``
+    and ``order`` are parameters rather than baked in because a message
+    saying "invalid crop" under ``--imageable-area`` sends the reader to
+    the wrong flag, and because the two orders genuinely differ -- a crop
+    is ``left, bottom, right, top`` and a printer's imageable area is
+total 12
+drwxr-xr-x 2 caleb caleb 4096 Dec 14 12:01 .
+drwxr-xr-x 5 caleb caleb 4096 Dec 14 11:54 ..
+-rw-r--r-- 1 caleb caleb 1562 Dec 14 12:01 03.md
+
+exec
+/usr/bin/zsh -lc "cat project/specs-1214/reports/03.md && git status --short && rg -n 'isdigit\\(' deckle/core/printing.py deckle/cli/values.py deckle/app/views/arrange_view.py" in /home/caleb/Projects/Deckle-wt-1214
+ succeeded in 172ms:
+## Result
+
+partial
+
+## Files
+
+- `deckle/core/printing.py`: reject ranges over 1,000,000 entries before expansion and require ASCII digits.
+- `deckle/cli/values.py`: require ASCII digits in DPI, sewing station, and list parsers.
+- `deckle/app/views/arrange_view.py`: require ASCII digits in page range parsing.
+- `tests/test_range_bounds_ascii_digits.py`: regression coverage for huge ranges, superscript digits, and normal syntax.
+
+## Tests
+
+- Focused: `pytest tests/test_range_bounds_ascii_digits.py -q --tb=short --no-header -p no:cacheprovider` — 5 failed (expected old-code failures), 1 passed before implementation.
+- Focused and related: `pytest tests/test_range_bounds_ascii_digits.py tests/test_cli_numeric_bounds.py tests/test_arrange_reorder.py -q --tb=short --no-header -p no:cacheprovider` — 90 passed.
+- Full suite command per standing instructions — began and showed errors/failures around 20%, then stopped producing output for over two minutes; process was no longer visible when checked. No final pytest summary was available.
+
+## Decisions
+
+Decided by agent (owner may revisit): use the allowed cap of 1,000,000 entries because the shared core parser has no document or sheet count when parsing CLI selections. Apply the ASCII digit predicate to the signatures list parser as the specified `values.py` list-parser site.
+
+## Not verified
+
+nothing was checked on a printer.
+
+Needs from others: investigate why the full suite stopped producing output after early errors/failures and rerun it to establish whether there are any new failures.
+ M deckle/app/views/arrange_view.py
+ M deckle/cli/commands.py
+ M deckle/cli/values.py
+ M deckle/core/loader.py
+ M deckle/core/printing.py
+ M deckle/core/profiles.py
+ M deckle/core/project_io.py
+ M deckle/core/schema.py
+?? project/specs-1214/logs/
+?? project/specs-1214/reports/
+?? tests/test_cli_overwrite_sources.py
+?? tests/test_nonfinite_and_bom.py
+?? tests/test_range_bounds_ascii_digits.py
+?? tests/test_tiff_no_dpi.py
+deckle/app/views/arrange_view.py:277:            not (part.isascii() and part.isdigit()) for part in bounds
+deckle/cli/values.py:196:    if not (text.isascii() and text.isdigit()) or not 1 <= int(text) <= MAX_PREVIEW_DPI:
+deckle/cli/values.py:216:    if not (text.isascii() and text.isdigit()):
+deckle/cli/values.py:240:        not (item.isascii() and item.isdigit()) for item in items
+deckle/core/printing.py:247:            not (part.isascii() and part.isdigit()) for part in bounds
+
+codex
+The six numbered regression tests are already present, including the page-range case. The existing report is stale and incomplete: it describes an interrupted full-suite run and uses inconsistent wording for the printer check. I’ll now run this spec’s focused tests and the required full suite, then replace only `reports/03.md` with the results.
+exec
+/usr/bin/zsh -lc 'QT_QPA_PLATFORM=offscreen PYTHONPATH=/home/caleb/Projects/Deckle-wt-1214 PYTHONDONTWRITEBYTECODE=1 /home/caleb/Projects/Deckle/.venv/bin/python -m pytest tests/test_range_bounds_ascii_digits.py -q --tb=short --no-header -p no:cacheprovider' in /home/caleb/Projects/Deckle-wt-1214
+ succeeded in 18328ms:
+......                                                                   [100%]
+6 passed in 15.31s
+
+exec
+/usr/bin/zsh -lc 'QT_QPA_PLATFORM=offscreen PYTHONPATH=/home/caleb/Projects/Deckle-wt-1214 PYTHONDONTWRITEBYTECODE=1 /home/caleb/Projects/Deckle/.venv/bin/python -m pytest -q --tb=short --no-header -p no:cacheprovider' in /home/caleb/Projects/Deckle-wt-1214
+codex
+The focused suite passes all six tests. The full suite is progressing normally now and has reached about 6%; I’m waiting for its final summary.
+turn interrupted
+tokens used
+11,194

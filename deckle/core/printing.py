@@ -214,6 +214,8 @@ SHEET_SELECTION_EXAMPLE = (
     "schedule and the warnings do"
 )
 
+_MAX_INDEX_SELECTION_ENTRIES = 1_000_000
+
 
 def parse_index_selection(
     value: str, *, noun: str, example: str, offset: int = 0
@@ -241,7 +243,9 @@ def parse_index_selection(
         )
     for item in items:
         bounds = [part.strip() for part in item.split("-")]
-        if len(bounds) > 2 or any(not part.isdigit() for part in bounds):
+        if len(bounds) > 2 or any(
+            not (part.isascii() and part.isdigit()) for part in bounds
+        ):
             raise ValueError(
                 f"invalid {noun} {value!r}: {item!r} is not a {noun[:-1]} "
                 "number or an inclusive range like 2-4"
@@ -258,6 +262,11 @@ def parse_index_selection(
         if end < start:
             raise ValueError(
                 f"invalid {noun} {value!r}: the range {item!r} runs backwards"
+            )
+        if end - start + 1 > _MAX_INDEX_SELECTION_ENTRIES:
+            raise ValueError(
+                f"invalid {noun} {value!r}: the range {item!r} is too large "
+                f"(maximum {_MAX_INDEX_SELECTION_ENTRIES} entries)"
             )
         selection.extend(range(start - offset, end - offset + 1))
     return selection

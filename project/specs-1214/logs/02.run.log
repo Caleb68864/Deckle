@@ -1,0 +1,1266 @@
+OpenAI Codex v0.177.4
+--------
+workdir: /home/caleb/Projects/Deckle-wt-1214
+model: gpt-6-luna
+provider: openai
+approval: on-request
+sandbox: workspace-write [workdir, /tmp, $TMPDIR]
+reasoning effort: medium
+reasoning summaries: none
+session id: 01a275bc-c758-7ea3-9c0e-cfc5fd42d340
+--------
+user
+# Standing rules for every Luna spec run
+
+You implement exactly one spec (below the divider) in the Deckle repository, a git worktree at
+`/home/caleb/Projects/Deckle-wt-1214` (branch `harden/2026-12-14`). You run unattended: nobody can answer questions. When
+something is ambiguous, choose the smaller, safer reading, write the choice in your report, continue.
+
+Deckle is a Python Qt desktop app and CLI for bookbinding imposition and printing. CI also runs
+Python 3.11 and 3.12: write code that runs on 3.11. `deckle/core/` is Qt-free, `deckle/cli/` imports
+only core (never PySide6 or `deckle.app`).
+
+## Hard limits
+- Other agents work in this directory now, on specs that own other files. Edit and create only the
+  paths under "Allowed files", plus your report. Never edit or "fix" any other file. If another file
+  must change, describe it in your report under "Needs from others".
+- The main checkout `/home/caleb/Projects/Deckle` is read-only (uncommitted owner changes; its
+  `.venv` is shared). Never write there. Work only inside `/home/caleb/Projects/Deckle-wt-1214`.
+- Do not edit `docs/ROADMAP.md`, `docs/decisions.md`, `CHANGELOG.md`, `pyproject.toml`, `README.md`, `.github/`.
+- No network, no installs, no git commands that write. Never read .env or token files. Tests use `tmp_path`.
+- Never weaken, skip, xfail or delete an existing test. Fix your change instead.
+- Every fix needs a test that FAILS on the old code and passes on the new. Write the test first,
+  run it, see it fail, then fix.
+- No claims about output verified on paper or a printer.
+- Do not start work that belongs to another spec.
+
+## Defaults when the spec does not say
+- A bad input value is an error: `ValueError` from core (message names the value); CLI prints
+  `error: ...` on stderr, exit 1, and writes no output file.
+- Number-must-be-finite: reject NaN, inf, and bool.
+- Name numbered tests `test_NN_<short_name>`. Quote shell globs (zsh).
+
+## Running tests (it imports the worktree, not the main checkout)
+```
+cd /home/caleb/Projects/Deckle-wt-1214 && QT_QPA_PLATFORM=offscreen PYTHONPATH=/home/caleb/Projects/Deckle-wt-1214 PYTHONDONTWRITEBYTECODE=1 /home/caleb/Projects/Deckle/.venv/bin/python -m pytest <paths> -q --tb=short --no-header -p no:cacheprovider
+```
+Full suite: same with no paths (about 2,750 tests, ~7 minutes; run it once at the end). Known
+pre-existing failure: `tests/test_run_sh.py::test_it_actually_runs_the_cli` (no .venv in worktree).
+`from deckle.cli import main` returns the exit code; use `capsys`. Read PDFs with `pikepdf.open`.
+A tiny source PDF: `tests/fixtures/sample.pdf` (copy it into tmp_path).
+
+## Closing steps
+Write `project/specs-1214/reports/NN.md` with headings `## Result` (`complete` only if every
+acceptance line is true, else `partial`), `## Files`, `## Tests` (commands, summary lines),
+`## Decisions` ("Decided by agent (owner may revisit): ..."), `## Not verified` (say: nothing was
+checked on a printer). Final message: same, briefly.
+
+
+---
+
+Depends: none
+Locks: storage
+Verify: tests/test_nonfinite_and_bom.py
+Requires: tests/test_nonfinite_and_bom.py
+
+# 02 - Stored files: reject NaN/inf, accept a UTF-8 BOM
+
+## Allowed files
+Edit `deckle/core/schema.py`, `deckle/core/project_io.py`, `deckle/core/profiles.py` only. Create
+`tests/test_nonfinite_and_bom.py`; report `reports/02.md`.
+
+## Problems (reproduced)
+A. NaN and infinity load from a `.deckle` and from a printer profile; `nan` is then written into the PDF content
+stream (`nan nan nan nan nan nan cm`), exit 0. Sites: the `float` branch of `describes()` in `core/schema.py`
+(accepts nan/inf), `project_io._check_page_entry` (`nan <= 0` is False so page width/height pass),
+`project_io._check_layout_values` (only checks `paper`), and `PrinterProfile.load` in `core/profiles.py`
+(back offsets). Python's `json` accepts the literals `NaN`, `Infinity`, `-Infinity`.
+Fix: floats must be `math.isfinite` everywhere a stored file is validated (`describes` float arm is the main
+place; also page width/height and the profile floats). Refusal uses each loader's existing error type
+(`ValueError`, or `StoredValueError` for profiles), naming the field and file.
+B. A `.deckle` or profile starting with a UTF-8 BOM (Windows Notepad) is refused as "not valid JSON". Read both
+with `encoding="utf-8-sig"`. Writing stays plain UTF-8.
+
+## Tests (`tests/test_nonfinite_and_bom.py`)
+1. `test_01_nan_layout_float_refused`: parametrize NaN/Infinity/-Infinity on `layout.gutter_pt`, `layout.trim_pt`,
+`layout.crop_odd_pt[0]`, `layout.paper_thickness_pt`; edit the saved JSON text (a saved project from
+`save_project`; see how tests/test_project_io*.py build one) and assert `load_project` raises `ValueError`.
+2. `test_02_nan_page_size_refused`: `pages[0].width_pt` NaN and inf.
+3. `test_03_nan_profile_refused`: a saved printer profile with `back_offset_x_pt` NaN loads as a refusal.
+4. `test_04_bom_project_loads`: BOM-prefixed saved project loads equal to the original.
+5. `test_05_bom_profile_loads`.
+6. `test_06_finite_values_still_load`: ordinary project and profile round-trip.
+
+## Acceptance
+All pass; 01-05 fail on old code; full suite no new failures. If an existing test expected NaN to load, report it
+under Needs from others rather than editing it.
+
+codex
+I’ll inspect the storage validators and nearby project/profile tests, then add the regression tests first and verify they fail before changing the permitted implementation files.
+exec
+/usr/bin/zsh -lc "sed -n '1,240p' deckle/core/schema.py && sed -n '1,300p' deckle/core/project_io.py && sed -n '1,260p' deckle/core/profiles.py && rg -n \"save_project|PrinterProfile|profile\" tests/test_project_io* tests | head -120" in /home/caleb/Projects/Deckle-wt-1214
+ succeeded in 406ms:
+"""Checking stored values against the dataclass that declares them.
+
+Three of Deckle's readers turned a JSON object straight into a frozen
+dataclass -- ``LayoutSettings``, ``PrinterProfile``, and a project's page
+entries -- and none of them checked anything on the way. The 2026-08-04
+entry already named ``Type(**stored_dict)`` as the shape that breaks on
+the next field change. What it did not say, and three separate defects
+have since shown, is that it does not only break on drift: **it accepts
+anything**, and a frozen dataclass will hold a string where it declared a
+float without a word.
+
+Each one produced a confidently wrong result rather than an error:
+
+- ``binding_edge: "middle"`` is outside ``Literal["left", "right"]``, and
+  imposed a book bound on the *right* while ``deckle-cli info`` reported no
+  warnings.
+- ``flip_axis: "diagonal"`` is outside ``Literal["long", "short"]``, and
+  planned the back pass as though the operator flips about the sheet's
+  horizontal edge -- so on any printer that actually flips about the
+  vertical one, every back side prints upside down. A whole stack of
+  paper, silently.
+- ``page_index: -2`` is a valid Python index, and printed the
+  second-from-last page of the document instead of failing.
+
+This module is that check, written once. It reads the target class's own
+resolved annotations rather than a hand-maintained schema, so a field
+added to any of those dataclasses is covered without anyone remembering
+to register it here -- the same reasoning as the exhaustive round-trip
+tests, and against the same failure.
+
+It exists as its own module for the reason ``paths`` does: three copies
+of a rule is three chances for one of them to drift, and here the three
+copies would each be guarding a different dataclass, so the drift would
+be invisible until it mattered.
+
+This module must not import any Qt binding -- see
+``tests/test_core_purity.py``.
+"""
+
+from __future__ import annotations
+
+import types
+import typing
+import math
+from typing import Any
+
+__all__ = ["describes", "describe", "check_values", "StoredValueError"]
+
+
+class StoredValueError(ValueError):
+    """A stored value cannot be honoured by the field it was read into.
+
+    A ``ValueError`` subclass on purpose: both readers of stored data
+    already have a ``ValueError`` branch that reports cleanly, so this
+    reaches the user as a message rather than as a traceback without
+    either of them growing a new ``except``.
+    """
+
+
+def describes(value: Any, hint: Any) -> bool:
+    """Whether ``value``, as JSON decoded it, satisfies the annotation ``hint``.
+
+    Handles the four annotation shapes Deckle's stored dataclasses use --
+    a plain class, a ``Literal``, a ``tuple[...]`` (fixed or variadic),
+    and a union with ``None``.
+
+    Two places where JSON's type system is coarser than Python's, and both
+    have to be allowed or Deckle would reject documents it wrote itself:
+
+    - **A whole number decodes as ``int``.** ``36`` and ``36.0`` are the
+      same number in JSON, so an ``int`` satisfies a ``float`` field. The
+      reverse is not true: ``4.5`` is not a sheet count.
+    - **A tuple decodes as a list.** Every tuple field arrives as a list
+      and is converted back afterwards, so a list satisfies a ``tuple``
+      annotation here.
+
+    ``bool`` is checked before ``int`` throughout, because it is a
+    subclass of ``int`` and ``True`` would otherwise pass for a count.
+
+    :param value: the decoded JSON value.
+    :param hint: the resolved annotation to check it against.
+    :returns: whether the value is acceptable.
+    """
+    origin = typing.get_origin(hint)
+    if origin is typing.Literal:
+        return value in typing.get_args(hint)
+    if origin in (typing.Union, types.UnionType):
+        return any(describes(value, arm) for arm in typing.get_args(hint))
+    if origin is list:
+        # `isinstance(value, list[int])` raises -- a parameterized generic
+        # is not a class -- so this branch has to come before the
+        # `isinstance` fallback rather than being left to it.
+        return isinstance(value, list) and all(
+            describes(item, typing.get_args(hint)[0]) for item in value
+        )
+    if origin is tuple:
+        if not isinstance(value, (list, tuple)):
+            return False
+        args = typing.get_args(hint)
+        if len(args) == 2 and args[1] is Ellipsis:
+            return all(describes(item, args[0]) for item in value)
+        return len(value) == len(args) and all(
+            describes(item, arm) for item, arm in zip(value, args)
+        )
+    if hint is bool:
+        return isinstance(value, bool)
+    if hint is int:
+        return isinstance(value, int) and not isinstance(value, bool)
+    if hint is float:
+        return (
+            isinstance(value, (int, float))
+            and not isinstance(value, bool)
+            and math.isfinite(value)
+        )
+    if hint is type(None):
+        return value is None
+    return isinstance(value, hint)
+
+
+def describe(hint: Any) -> str:
+    """Name what a field accepts, in the terms the file's author sees.
+
+    A ``Literal`` is spelled out in full, and that is the whole value of
+    this function: the remedy for ``binding_edge: "middle"`` *is* the list
+    of accepted values, and withholding it turns a one-line fix into a
+    search through the source.
+
+    :param hint: the resolved annotation.
+    :returns: a phrase that completes "this build accepts ...".
+    """
+    origin = typing.get_origin(hint)
+    if origin is typing.Literal:
+        return "one of " + ", ".join(repr(arg) for arg in typing.get_args(hint))
+    if origin in (typing.Union, types.UnionType):
+        return " or ".join(describe(arm) for arm in typing.get_args(hint))
+    if origin is list:
+        return f"a list of {describe(typing.get_args(hint)[0])}"
+    if origin is tuple:
+        args = typing.get_args(hint)
+        if len(args) == 2 and args[1] is Ellipsis:
+            return f"a list of {describe(args[0])}"
+        return f"a list of {len(args)} {describe(args[0])}"
+    return {
+        bool: "true or false", int: "a whole number",
+        float: "a number", str: "a piece of text", type(None): "null",
+    }.get(hint, getattr(hint, "__name__", str(hint)))
+
+
+def check_values(cls: type, values: dict[str, Any], *, subject: str) -> None:
+    """Reject a stored value that ``cls`` cannot honour.
+
+    Deliberately harsher than the treatment of an unknown *key*, which
+    every one of these readers drops with a warning so a project or
+    profile stays openable across field drift. The asymmetry is the point:
+    a key this build does not know is a setting it can safely ignore,
+    while a value outside a field's declared set is the document asking
+    for something this build cannot do -- and guessing is how
+    ``binding_edge: "middle"`` came to mean ``"right"``.
+
+    :param cls: the dataclass the values are destined for. Its resolved
+        annotations are the schema.
+    :param values: stored values, already filtered to known field names.
+    :param subject: what to call the thing in the message -- "layout
+        setting", "printer profile field".
+    :returns: nothing.
+    :raises StoredValueError: a value does not satisfy its field, naming
+        the field, what was found, and what would have been accepted.
+    """
+    hints = typing.get_type_hints(cls)
+    for name, value in values.items():
+        hint = hints[name]
+        if not describes(value, hint):
+            raise StoredValueError(
+                f"{subject} {name!r} is {value!r}, but this build of Deckle "
+                f"accepts {describe(hint)}"
+            )
+"""Project persistence: the ``.deckle`` project file format.
+
+``.deckle`` is JSON holding references only -- ``path``, ``page_index``,
+``sha256``, plus per-page overrides -- never the page content itself. Top
+level shape::
+
+    {"version": 1, "pages": [...], "layout": {...}, "printer": "..."}
+
+Reopening a project whose source file content has changed since it was
+saved (a mismatched ``sha256``, on a file that still exists) raises
+``SourceChangedWarning`` naming the file, rather than silently substituting
+the new content -- see the module docstring in
+``deckle/core/print_session.py`` for why silent substitution during
+printing is unacceptable. A source file that has been moved or deleted --
+a different failure -- raises ``SourceMissingError`` instead, carrying the
+``expected_path`` so a caller can name the file it could not find.
+
+This module must not import Qt bindings -- see ``tests/test_core_purity.py``.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import json
+import math
+import os
+import warnings
+import dataclasses
+from dataclasses import asdict
+from typing import Any, Callable
+
+from deckle.core.models import (
+    BLANK_SOURCE_PATH, is_blank_page, LayoutSettings, Project, SourcePage, SourceRef,
+    CardAsset, CardDeck, CardEntry, CardFace, CardSettings,
+)
+from deckle.core.cards import project_source_pages, validate_card_deck
+from deckle.core.paths import write_text_atomic
+from deckle.core.schema import check_values, describe, describes
+
+FORMAT_VERSION = 2
+BOOK_FORMAT_VERSION = 1
+
+
+class NewerFormatAdvisory(UserWarning):
+    """A ``.deckle`` written by a build newer than this one.
+
+    **A warning, deliberately, and never a refusal.** The owner's decision,
+    2026-09-11, closing the standing Watch in ``docs/decisions.md``: this
+    file's ``version`` was written from the beginning and read by nothing,
+    so a newer file was parsed hopefully and silently.
+
+    Refusing would strand somebody who opened a project on a newer build
+    and came back to an older one -- and this program's whole posture is
+    that a person standing at a printer always has a way forward. The
+    reader is already tolerant in both directions
+    (:class:`UnknownLayoutFieldsWarning` drops keys it does not know and
+    defaults the ones it lacks), so the file *does* open correctly in
+    every case anyone has produced. What was missing was saying so.
+
+    Carried as an advisory rather than logged, because a warning that only
+    reaches a log is the defect the W1 sweep found in the import path:
+    every advisory computed, none of them shown, and a book four pages
+    short with nothing on screen to suggest it.
+    """
+
+
+class SourceChangedWarning(Exception):
+    """Raised by ``load_project`` when a source file's content hash has
+    changed since the project was saved.
+
+    Carries the offending file's ``path`` so a caller can report exactly
+    which source needs attention, without ``load_project`` ever
+    substituting the new content in place of what was saved.
+
+    :param path: the file whose content hash no longer matches.
+    :ivar path: the same, for a caller composing its own message.
+    """
+
+    def __init__(self, path: str):
+        self.path = path
+        super().__init__(f"Source file changed since project was saved: {path}")
+
+
+class SourceMissingError(Exception):
+    """Raised by ``load_project`` when a referenced source file cannot be
+    found on disk at all (moved or deleted), as distinct from
+    ``SourceChangedWarning`` (a file that exists but whose content hash no
+    longer matches).
+
+    Carries ``expected_path`` -- where the project expected to find the
+    file -- so a caller can name it. Both catchers do:
+    ``cli.commands`` and ``app.project_actions`` each report it and
+    return.
+
+    This class used to also carry a ``relocate(new_path)`` method and a
+    ``relocated_path`` attribute, documented as letting a caller "offer a
+    *relocate* affordance rather than a bare failure". They were removed
+    because nothing could consume them: ``relocate`` set an attribute on
+    an exception object that its catcher then discarded, and
+    :func:`load_project` has no parameter that would accept a substitute
+    source. A relocate affordance is a real feature and a reasonable one
+    -- it belongs in ``load_project``'s signature, where a caller could
+    pass the path the user pointed at, and not on the exception that
+    announces the problem.
+
+    :param expected_path: where the project expected the file to be.
+    :ivar expected_path: the same.
+    """
+
+    def __init__(self, expected_path: str):
+        self.expected_path = expected_path
+        super().__init__(f"Source file missing: {expected_path}")
+
+
+class PathOutsideRootsWarning(Exception):
+    """Raised by ``load_project`` when a referenced source path resolves
+    outside the project directory and any caller-supplied ``allowed_roots``
+    (red-team A-3: ``.deckle`` files carry filesystem paths and may be
+    shared, so a crafted or relocated project file could point at an
+    unrelated path elsewhere on disk).
+
+    A path that fails this check is never opened silently. The caller
+    (CLI or UI) decides whether to prompt the user for confirmation and,
+    if approved, retry with an expanded ``allowed_roots``.
+
+    :param path: the source path that resolved outside every root.
+    :param allowed_roots: the roots it was checked against.
+    :ivar path: the offending path.
+    :ivar allowed_roots: the roots that were considered acceptable, so a
+        caller can show the user what it would be widening.
+    """
+
+    def __init__(self, path: str, allowed_roots: tuple[str, ...]):
+        self.path = path
+        self.allowed_roots = allowed_roots
+        super().__init__(
+            f"Source path resolves outside the project directory and "
+            f"allowed roots: {path}"
+        )
+
+
+class PathOutsideRootsAdvisory(UserWarning):
+    """Emitted by ``load_project`` when a referenced source path resolves
+    outside the project directory and any caller-supplied ``allowed_roots``,
+    and no ``on_outside_roots`` decision callback was provided.
+
+    This is deliberately **non-fatal**. Deckle's normal case is a project
+    whose sources live somewhere else entirely -- Downloads, a sync folder,
+    a scanner output directory -- so refusing to load them would break the
+    primary workflow rather than protect it. Red-team A-3 asks that such a
+    path not be opened *silently*; a visible advisory satisfies that, while
+    a UI that wants a real confirmation prompt passes ``on_outside_roots``
+    and gets a veto.
+    """
+
+
+def _path_within_roots(candidate: str, roots: tuple[str, ...]) -> bool:
+    """True if ``candidate`` resolves inside any of ``roots``.
+
+    Resolves both sides with ``os.path.realpath`` so ``..`` traversal and
+    symlinks can't be used to escape the check.
+    """
+    real_candidate = os.path.realpath(candidate)
+    for root in roots:
+        real_root = os.path.realpath(root)
+        try:
+            common = os.path.commonpath([real_candidate, real_root])
+        except ValueError:
+            # e.g. different drives on Windows -- definitely not contained.
+            continue
+        if common == real_root:
+            return True
+    return False
+
+
+_JSON_SHAPE_NAMES = {
+    type(None): "null",
+    bool: "a true/false value",
+    int: "a number",
+    float: "a number",
+    str: "a piece of text",
+    list: "a list",
+    dict: "an object",
+}
+
+
+def _shape_of(value: Any) -> str:
+    """Name a JSON value's type the way the file's author would recognise it.
+
+    ``"<class 'dict'>"`` describes Python; someone looking at a ``.deckle``
+    in a text editor sees an object, a list or a piece of text. The message
+    has to name the thing they can see, because the remedy is to compare
+    the file against one Deckle wrote.
+    """
+    # `bool` before `int`: it is a subclass, and "a number" for `true` would
+    # send someone looking for a digit that is not there.
+    for kind, name in _JSON_SHAPE_NAMES.items():
+        if type(value) is kind:
+            return name
+    return "not what this format expects"
+
+
+def _sha256_file(path: str) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _page_to_dict(page: SourcePage) -> dict[str, Any]:
+    ref = page.ref
+    return {
+        "path": ref.path,
+        "page_index": ref.page_index,
+        "sha256": ref.sha256,
+        "width_pt": ref.width_pt,
+        "height_pt": ref.height_pt,
+        "rotate_deg": page.rotate_deg,
+        "skipped": page.skipped,
+    }
+
+
+_PAGE_FIELD_TYPES = {
+    "path": str,
+    "page_index": int,
+    "sha256": str,
+    "width_pt": float,
+    "height_pt": float,
+    "rotate_deg": int,
+    "skipped": bool,
+}
+
+
+def _check_page_entry(index: int, data: dict[str, Any]) -> None:
+    """Reject a stored page entry that names no page, or names it wrongly.
+
+    Same reasoning as :func:`_check_layout_values`, and the consequences
+    here are worse: what a bad layout value corrupts is the geometry, and
+    what a bad page entry corrupts is *which page gets printed*.
+
+    ``page_index: -2`` was the one that mattered. It is a perfectly good
+    Python index, so it reached ``src_pdf.pages[-2]`` and exported the
+    second-from-last page -- verified on the numbered dummy, where an
+    eight-page source with an entry naming page -2 produced a sheet
+    reading **7**, with no warning anywhere and nothing in the output to
+    say it was not what was asked for.
+
+    ``-1`` stays legal for a blank, because that is the sentinel
+    :func:`deckle.app.state.make_blank_page` writes. It is allowed only
+    together with ``BLANK_SOURCE_PATH``, so it means something exactly
+    where the format intends it and nowhere else -- accepting a bare
+    ``-1`` on a real source would reopen the wrapping bug for the last
+    page of every document.
+
+    Only the *sign* is checkable here. Whether an index is past the end
+    depends on the source, which may not even be present at load time --
+    see :mod:`deckle.core.export` for the other half.
+
+    :param index: which entry, for the message.
+    :param data: the stored page object.
+    :returns: nothing.
+    :raises ValueError: the entry cannot describe a page.
+    """
+    for name, expected in _PAGE_FIELD_TYPES.items():
+        if not describes(data[name], expected):
+            raise ValueError(
+                f"page {index}: {name!r} is {data[name]!r}, but a page's "
+                f"{name!r} must be {describe(expected)}"
+            )
+
+    is_blank = data["path"] == BLANK_SOURCE_PATH
+    if data["page_index"] < 0 and not (is_blank and data["page_index"] == -1):
+        raise ValueError(
+            f"page {index}: 'page_index' is {data['page_index']}, but a page "
+            "index counts from 0. A negative index is a valid Python index, "
+            "so this would have printed a different page rather than failing."
+        )
+    for name in ("width_pt", "height_pt"):
+        if not math.isfinite(data[name]) or data[name] <= 0:
+            raise ValueError(
+                f"page {index}: {name!r} is {data[name]!r}, but a page must "
+                "have a positive size"
+            )
+    if data["rotate_deg"] % 90 != 0:
+        raise ValueError(
+            f"page {index}: 'rotate_deg' is {data['rotate_deg']}, but a page "
+            "rotation must be a multiple of 90. The exporter applies 90 and "
+            "270 and treats everything else as upright, so an oblique value "
+            "would be dropped rather than honoured."
+        )
+
+
+def _page_from_dict(data: dict[str, Any]) -> SourcePage:
+    ref = SourceRef(
+        path=data["path"],
+        page_index=data["page_index"],
+        sha256=data["sha256"],
+        width_pt=data["width_pt"],
+"""PrinterProfile: calibrated manual-duplex printer behavior.
+
+A profile captures how a specific physical printer behaves on the second
+(back) pass of a manual-duplex job -- which face the sheet lands, which
+edge feeds first, whether the operator needs to reverse the output stack,
+and which edge the operator flips the paper on. It is persisted as JSON,
+one file per printer name, under the OS config directory.
+
+Until calibration (SS-13) exists, ``BUILTIN_PRESETS`` supplies profiles
+covering the two reload behaviors from the verified back-pass ordering
+table, so ``plan_passes`` (see ``deckle/core/printing.py``) never requires
+a calibration run to function.
+
+This module must not import any Qt binding -- see
+``tests/test_core_purity.py``.
+"""
+
+from __future__ import annotations
+
+import json
+import dataclasses
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Literal
+from urllib.parse import quote, unquote
+
+import warnings
+
+from deckle.core.paths import config_dir, write_text_atomic
+from deckle.core.schema import StoredValueError, check_values
+
+PROFILE_VERSION = 1
+"""The profile shape this build writes and understands.
+
+Read, since 2026-09-11. It was written from the beginning and acted on by
+nothing, so a profile from a newer build was parsed hopefully -- see
+:class:`NewerProfileAdvisory`.
+"""
+
+
+class NewerProfileAdvisory(UserWarning):
+    """A stored profile written by a build newer than this one.
+
+    **A warning, and never a refusal.** The owner's decision, 2026-09-11,
+    closing the standing Watch in ``docs/decisions.md``.
+
+    A profile is the most expensive data Deckle holds -- it exists because
+    somebody printed a target and measured it with a ruler. Refusing to
+    read one because it came from a newer build would send that person
+    back to the printer with a stack of paper to reprint, to recover a
+    measurement that is sitting in a file this build can very nearly read
+    in full. ``load`` is already tolerant of unknown keys, so what it
+    cannot honour it drops; what was missing was saying so.
+    """
+
+
+@dataclass(frozen=True)
+class PrinterProfile:
+    """A printer's calibrated manual-duplex behavior, persisted as JSON.
+
+    ``reverse_stack`` and ``flip_axis`` are the two behavioral axes that
+    ``plan_passes`` consumes directly: ``reverse_stack`` (derived, at
+    calibration time, from the combination of ``output_face`` and
+    ``feed_edge`` -- a face-down output on a printer that does not
+    re-invert the stack needs its back pass reversed to restore sheet
+    order; a face-up output that preserves order does not) drives sheet
+    order on the back pass, while ``flip_axis`` -- **compared against the
+    paper's own vertical edge**, never read alone -- drives whether back
+    sides need a 180-degree rotation. ``flip_axis`` is a measured fact
+    about the machine, not a geometric one about the job: the same
+    long-edge flip lands the backs upright on a portrait sheet and upside
+    down on a landscape one. See ``plan_passes`` and
+    ``deckle.core.printing.duplex_flip_edge``.
+    """
+
+    version: int
+    flip_axis: Literal["long", "short"]
+    output_face: Literal["up", "down"]
+    feed_edge: Literal["top", "bottom"]
+    reverse_stack: bool
+    imageable_area_pt: tuple[float, float, float, float]
+    calibrated_at: str
+    calibration_version: int
+
+    back_offset_x_pt: float = 0.0
+    back_offset_y_pt: float = 0.0
+    """How far to move back-side content so it lands behind the front.
+
+    Consumer printers do not put the second side exactly behind the first,
+    and a manual-duplex reload is worse than a real duplexer because the
+    stack is re-registered by hand against the paper guides. Fold a folio
+    sheet and the error doubles and becomes visible: the spine margin
+    differs between recto and verso, and trimming the fore-edge leaves the
+    text block off-centre on every other page. On a gutter-shift job one
+    side of every leaf ends up with a narrower gutter, and a 3-hole punch
+    eats into text on the tighter side.
+
+    No other imposition tool can correct this, because every one of them
+    ends at a PDF and cannot know what a particular printer does to the
+    second side. Deckle drives the printer, so it can.
+
+    **The stored numbers are the correction, not the error** -- the
+    distance the back-side content is moved when printing, in PDF points,
+    +x right and +y up. A target showing the back sitting 3pt left of
+    where it belongs is corrected with ``back_offset_x_pt = +3``.
+
+    Both default to ``0.0``: an uncalibrated printer behaves exactly as it
+    did before this existed. Zero is the identity here, never a guess.
+
+    **This corrects a constant translation only.** It cannot correct
+    rotational skew or a scale error, and anything surfacing it should say
+    so rather than implying it fixes all misregistration.
+    """
+
+    landscape_imageable_area_pt: tuple[float, float, float, float] | None = None
+    """The imageable area when the sheet is landscape, or ``None``.
+
+    ``imageable_area_pt`` is one border for every sheet, measured however
+    the operator measured it -- in practice portrait, the way a letter
+    sheet is held. Folio feeds landscape, and a printer's unprintable
+    border is usually different on the leading edge, so a landscape job
+    does not simply get the same four numbers turned round. ``None`` means
+    "not measured", and every consumer then uses ``imageable_area_pt``
+    exactly as it did before this field existed.
+
+    Stored in the same frame as ``imageable_area_pt``: ``(left, top,
+    right, bottom)`` margins of the sheet **as drawn landscape**, the way
+    the preview shows it. Not a transposition and not a guess -- the only
+    way to fill it in is to print a landscape sheet and measure it.
+
+    F12 §B. Decided by agent 2026-11-21 (owner may revisit): optional,
+    default ``None``, and omitted from the saved file and the resume
+    digest while ``None``, so a profile that never uses it is written,
+    read and resumed byte-for-byte as before.
+    """
+
+    def imageable_area_for(
+        self, paper_pt: tuple[float, float]
+    ) -> tuple[float, float, float, float]:
+        """The imageable area for a sheet of this shape.
+
+        :param paper_pt: the sheet as ``(width, height)`` in points.
+        :returns: the landscape measurement for a landscape sheet when one
+            was taken, otherwise ``imageable_area_pt``. A square sheet is
+            portrait: ``width > height`` is strict, as
+            ``layout_panel.paper_is_landscape`` is.
+        """
+        if paper_pt[0] > paper_pt[1] and self.landscape_imageable_area_pt is not None:
+            return self.landscape_imageable_area_pt
+        return self.imageable_area_pt
+
+    def stored_fields(self) -> dict:
+        """The fields as they are written to disk.
+
+        ``asdict`` without ``landscape_imageable_area_pt`` while it is
+        ``None``: a profile that never measured landscape is written exactly
+        as a build without the field wrote it, so an older build reading it
+        back has nothing to drop and say it dropped.
+
+        :returns: the JSON-ready mapping.
+        """
+        fields = asdict(self)
+        if fields.get("landscape_imageable_area_pt") is None:
+            fields.pop("landscape_imageable_area_pt", None)
+        return fields
+
+    def save(self, name: str) -> None:
+        """Persist this profile as JSON, keyed by printer ``name``.
+
+        Written atomically, because this is the most expensive data Deckle
+        holds: a calibration is not derived from anything, it comes from
+        printing a target, measuring it by hand, and reprinting when the
+        numbers are wrong. A truncating write killed partway destroyed it,
+        and :meth:`load` has no tolerance for a corrupt file -- so a torn
+        write did not degrade the printer to "uncalibrated", it made that
+        printer unusable until the user found and deleted a file in a
+        directory they have never opened.
+
+        :param name: the printer this profile describes.
+        :returns: nothing.
+        :raises OSError: the config directory cannot be written. The
+            previously stored calibration is still there.
+        """
+        path = _profile_path(name)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        # No per-field conversion: `json` serialises a tuple as an array
+        # already, so naming `imageable_area_pt` here did nothing the
+        # encoder was not doing anyway -- and naming one field on the way
+        # out is what made it look correct to name one field on the way in.
+        write_text_atomic(path, json.dumps(self.stored_fields(), indent=2))
+
+    @classmethod
+    def load(cls, name: str) -> "PrinterProfile":
+        """Load a previously-saved profile for printer ``name``.
+
+        Tolerates field drift in both directions: keys this build does not
+        recognise are dropped, and keys it expects but does not find fall
+        back to the dataclass defaults where a field *has* one.
+
+        **Two of them do not, and the difference is the whole rule.**
+        ``version`` is bookkeeping -- it says which shape wrote the file,
+        not what the printer does -- so a file without one is read as
+        :data:`PROFILE_VERSION` rather than refused. The five behavioural
+        fields are measurements, and this reader will not invent one; a
+        profile missing ``flip_axis`` is refused, by name. See
+        :func:`_supply_bookkeeping`.
+
+        That is not speculative hardening. ``cls(**data)`` is a schema
+        contract whether or not it was written as one, and the same latent
+        break was already found and fixed once for ``LayoutSettings`` --
+        see the 2026-08-04 decision-log entry, whose closing note is that
+        any ``Type(**stored_dict)`` breaks on the next field change.
+        Adding ``back_offset_x_pt``/``back_offset_y_pt`` is that change:
+        without this, a profile written by a build that has them cannot be
+        read by one that does not, and a calibration measured once would
+        be lost by a downgrade rather than ignored.
+
+        Tolerant about keys and **strict about values**, which pull in
+        opposite directions on purpose. A key this build does not know is
+        a setting it can safely ignore. A value outside a field's declared
+        set is a profile asking for behaviour this build cannot produce,
+        and guessing wastes paper: ``flip_axis`` is
+        ``Literal["long", "short"]`` and nothing enforced it, so
+        ``"diagonal"`` loaded happily and planned the back pass as though
+        the operator flips about the sheet's horizontal edge -- so on any
+        printer that actually flips about the vertical one, **every back
+        side prints upside down**, for a whole stack, with nothing on
+        screen to suggest it.
+
+        :param name: the printer whose profile to read.
+        :returns: the profile.
+        :raises OSError: no profile is stored for that printer.
+        :raises json.JSONDecodeError: the stored file is not valid JSON.
+        :raises ValueError: the stored file is JSON but not an object.
+        :raises deckle.core.schema.StoredValueError: a stored value is not
+            one this build can honour, or a field this build cannot
+            supply for itself is absent. A ``ValueError``, so a caller
+            with a ``ValueError`` branch already reports it cleanly --
+            which ``TypeError`` from ``cls(**kwargs)`` was not:
+            ``print_dialog.resolve_profile`` catches
+            ``(FileNotFoundError, OSError, ValueError)``, so one
+            hand-edited file did not degrade a printer to uncalibrated,
+            it made the Print dialog impossible to open.
+        :raises NewerProfileAdvisory: never raised -- emitted through
+            :mod:`warnings` when ``version`` exceeds
+            :data:`PROFILE_VERSION`. A calibration is too expensive to
+            refuse over a version number.
+        """
+        path = _profile_path(name)
+        if not path.exists():
+            # A profile saved before printer names were percent-encoded.
+            # Fall back rather than reporting the printer as uncalibrated,
+            # which would send the user to re-measure something they had
+            # already measured.
+            legacy = _legacy_profile_path(name)
+            if legacy.exists():
+                path = legacy
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+        if not isinstance(data, dict):
+            # Valid JSON that is not an object -- `null`, `[]`, a bare
+tests/test_project_io.py:12:from deckle.core.profiles import PrinterProfile
+tests/test_project_io.py:17:    save_project,
+tests/test_project_io.py:69:    save_project(project, out_path)
+tests/test_project_io.py:85:    save_project(project, out_path)
+tests/test_project_io.py:98:    save_project(project, out_path)
+tests/test_project_io.py:111:    save_project(project, out_path)
+tests/test_project_io.py:130:    save_project(project, out_path)
+tests/test_project_io.py:160:    save_project(project, out_path)
+tests/test_project_io.py:175:    save_project(project, out_path)
+tests/test_project_io.py:187:def _make_profile() -> PrinterProfile:
+tests/test_project_io.py:188:    return PrinterProfile(
+tests/test_project_io.py:208:    profile = _make_profile()
+tests/test_project_io.py:212:            profile=profile,
+tests/test_project_io.py:254:    save_project(project, str(proj_path))
+tests/test_project_io.py:273:    save_project(project, str(proj_path))
+tests/test_project_io.py:302:    save_project(project, str(proj_path))
+tests/test_project_io.py:481:    from deckle.core.project_io import save_project
+tests/test_project_io.py:483:    save_project(
+tests/test_cli_print.py:17:instruction, and one PDF per pass with the profile's registration
+tests/test_cli_print.py:36:from deckle.core.profiles import BUILTIN_PRESETS
+tests/test_cli_print.py:47:        ["print", FIXTURE, "--profile", "generic_face_down_reversed"]
+tests/test_cli_print.py:64:        ["print", FIXTURE, "--profile", "generic_face_up_in_order"]
+tests/test_cli_print.py:80:            "--profile", "generic_face_down_reversed", "--json",
+tests/test_cli_print.py:107:    """The one decision that ruins a stack, and it comes from the profile.
+tests/test_cli_print.py:111:    command ignored the profile both would report the same order and one
+tests/test_cli_print.py:115:        ["print", FIXTURE, *FOLIO, "--profile", "generic_face_down_reversed",
+tests/test_cli_print.py:120:        ["print", FIXTURE, *FOLIO, "--profile", "generic_face_up_in_order",
+tests/test_cli_print.py:133:def test_print_requires_a_profile(capsys):
+tests/test_cli_print.py:142:    assert "--profile" in capsys.readouterr().err
+tests/test_cli_print.py:145:def test_print_refuses_an_unknown_profile(capsys):
+tests/test_cli_print.py:146:    assert main(["print", FIXTURE, "--profile", "nope"]) == 1
+tests/test_cli_print.py:147:    assert "no printer profile 'nope'" in capsys.readouterr().err
+tests/test_cli_print.py:162:        ["print", FIXTURE, *FOLIO, "--profile", "generic_face_down_reversed",
+tests/test_cli_print.py:178:        ["print", FIXTURE, "--profile", "generic_face_down_reversed"]
+tests/test_cli_print.py:192:        ["print", FIXTURE, "--profile", "generic_face_down_reversed",
+tests/test_cli_print.py:200:def test_the_written_passes_carry_the_profiles_registration_correction(
+tests/test_cli_print.py:203:    """The offset is why a saved profile is worth having at all.
+tests/test_cli_print.py:211:        ["profile", "set", "Office", "--from", "generic_face_down_reversed",
+tests/test_cli_print.py:219:        ["print", FIXTURE, *FOLIO, "--profile", "generic_face_down_reversed",
+tests/test_cli_print.py:223:        ["print", FIXTURE, *FOLIO, "--profile", "Office", "-o", str(shifted)]
+tests/test_cli_print.py:238:        ["print", FIXTURE, "--profile", "generic_face_up_in_order",
+tests/test_cli_print.py:250:        ["print", FIXTURE, *FOLIO, "--profile", "generic_face_up_in_order",
+tests/test_cli_print.py:260:        ["print", FIXTURE, "--profile", "generic_face_up_in_order",
+tests/test_cli_print.py:316:            "--profile", "generic_face_down_reversed",
+tests/test_cli_profiles.py:1:"""``deckle profile list/show/set``, and the guard on the ``set``.
+tests/test_cli_profiles.py:3:N14. ``PrinterProfile.save`` gained its first caller this week (B16's
+tests/test_cli_profiles.py:4:printer picker); until now the CLI could neither see a profile nor make
+tests/test_cli_profiles.py:21:the profiles on the machine running the suite.
+tests/test_cli_profiles.py:31:from deckle.core.profiles import BUILTIN_PRESETS, PrinterProfile, saved_profiles
+tests/test_cli_profiles.py:36:    """An empty profile directory, isolated from the real one."""
+tests/test_cli_profiles.py:43:        ["profile", "set", name, "--from", "generic_face_down_reversed", *extra]
+tests/test_cli_profiles.py:51:    assert main(["profile", "list"]) == 0
+tests/test_cli_profiles.py:54:    assert "saved profiles: none" in printed
+tests/test_cli_profiles.py:59:def test_list_labels_a_measured_profile_apart_from_a_generic_one(config_home, capsys):
+tests/test_cli_profiles.py:62:    A saved profile was measured against that physical printer; a built-in
+tests/test_cli_profiles.py:71:    assert main(["profile", "list"]) == 0
+tests/test_cli_profiles.py:74:    assert "saved profiles -- calibrated on this machine:" in printed
+tests/test_cli_profiles.py:75:    assert "built-in profiles -- generic stand-ins, not measured:" in printed
+tests/test_cli_profiles.py:79:def test_list_names_an_unreadable_profile_instead_of_hiding_it(config_home, capsys):
+tests/test_cli_profiles.py:88:    (config_home / "deckle" / "printer_profiles" / "Broken.json").write_text(
+tests/test_cli_profiles.py:92:    assert main(["profile", "list"]) == 0
+tests/test_cli_profiles.py:99:def test_list_json_reports_an_unreadable_profile_as_an_error_field(config_home, capsys):
+tests/test_cli_profiles.py:102:    (config_home / "deckle" / "printer_profiles" / "Broken.json").write_text(
+tests/test_cli_profiles.py:106:    assert main(["profile", "list", "--json"]) == 0
+tests/test_cli_profiles.py:109:    broken = next(e for e in document["profiles"] if e["name"] == "Broken")
+tests/test_cli_profiles.py:110:    assert broken["profile"] is None
+tests/test_cli_profiles.py:114:def test_list_finds_a_profile_whose_name_needed_percent_encoding(config_home, capsys):
+tests/test_cli_profiles.py:118:    UNC path, so ``_safe_profile_stem`` percent-encodes it. A listing that
+tests/test_cli_profiles.py:120:    back to ``--profile``.
+tests/test_cli_profiles.py:126:    assert name in saved_profiles()
+tests/test_cli_profiles.py:127:    assert main(["profile", "list"]) == 0
+tests/test_cli_profiles.py:135:    assert main(["profile", "show", "generic_face_up_in_order"]) == 0
+tests/test_cli_profiles.py:143:def test_show_names_the_file_a_saved_profile_lives_in(config_home, capsys):
+tests/test_cli_profiles.py:147:    assert main(["profile", "show", "Office LaserJet"]) == 0
+tests/test_cli_profiles.py:154:def test_show_reports_why_a_saved_profile_will_not_open(config_home, capsys):
+tests/test_cli_profiles.py:155:    """``--profile`` falls through to a built-in here; ``show`` must not.
+tests/test_cli_profiles.py:159:    ``profile show`` is asking about that file specifically and is owed
+tests/test_cli_profiles.py:160:    the reason, not a different profile with the same name.
+tests/test_cli_profiles.py:164:    (config_home / "deckle" / "printer_profiles" / "Broken.json").write_text(
+tests/test_cli_profiles.py:168:    assert main(["profile", "show", "Broken"]) == 1
+tests/test_cli_profiles.py:176:    assert main(["profile", "show", "nope"]) == 1
+tests/test_cli_profiles.py:179:    assert "no printer profile 'nope'" in err
+tests/test_cli_profiles.py:186:def test_set_creates_a_profile_from_a_builtin(config_home, capsys):
+tests/test_cli_profiles.py:190:    profile = PrinterProfile.load("Office LaserJet")
+tests/test_cli_profiles.py:191:    assert profile.back_offset_x_pt == 3.0
+tests/test_cli_profiles.py:192:    assert profile.back_offset_y_pt == -2.0
+tests/test_cli_profiles.py:193:    assert profile.flip_axis == "long"  # inherited from the preset
+tests/test_cli_profiles.py:197:    """Creating requires ``--from``, because a profile has no partial form.
+tests/test_cli_profiles.py:202:    without a profile, and for the same reason.
+tests/test_cli_profiles.py:204:    assert main(["profile", "set", "Mystery", "--back-offset", "1,1"]) == 1
+tests/test_cli_profiles.py:210:    assert saved_profiles() == {}
+tests/test_cli_profiles.py:216:    ``PrinterProfile.load`` prefers a saved file, so from then on the
+tests/test_cli_profiles.py:217:    built-in that ``--profile generic_face_down_reversed`` resolves to is
+tests/test_cli_profiles.py:222:            "profile", "set", "generic_face_down_reversed",
+tests/test_cli_profiles.py:227:    assert "built-in profile name" in capsys.readouterr().err
+tests/test_cli_profiles.py:228:    assert saved_profiles() == {}
+tests/test_cli_profiles.py:231:def test_a_created_profile_is_what_export_then_resolves(config_home, tmp_path, capsys):
+tests/test_cli_profiles.py:232:    """The whole point: a profile set here is one ``--profile`` can use.
+tests/test_cli_profiles.py:245:        ["export", fixture, "-o", str(out), "--profile", "Office LaserJet"]
+tests/test_cli_profiles.py:248:    assert "back faces moved +3, -2pt (profile 'Office LaserJet')" in (
+tests/test_cli_profiles.py:268:        ["profile", "set", "Office LaserJet", "--back-offset", "0,0"]
+tests/test_cli_profiles.py:271:    assert PrinterProfile.load("Office LaserJet").back_offset_x_pt == 3.0
+tests/test_cli_profiles.py:285:            "profile", "set", "Office LaserJet",
+tests/test_cli_profiles.py:305:            "profile", "set", "Office LaserJet",
+tests/test_cli_profiles.py:312:    profile = PrinterProfile.load("Office LaserJet")
+tests/test_cli_profiles.py:313:    assert (profile.back_offset_x_pt, profile.back_offset_y_pt) == (1.5, 0.0)
+tests/test_cli_profiles.py:316:def test_setting_the_values_a_profile_already_has_is_not_an_overwrite(
+tests/test_cli_profiles.py:330:        ["profile", "set", "Office LaserJet", "--back-offset", "3,-2"]
+tests/test_cli_profiles.py:335:def test_set_refuses_a_from_preset_alongside_a_saved_profile(config_home, capsys):
+tests/test_cli_profiles.py:348:            "profile", "set", "Office LaserJet",
+tests/test_cli_profiles.py:353:    assert PrinterProfile.load("Office LaserJet").back_offset_x_pt == 3.0
+tests/test_cli_profiles.py:366:    path = config_home / "deckle" / "printer_profiles" / "Broken.json"
+tests/test_cli_profiles.py:370:        ["profile", "set", "Broken", "--back-offset", "0,0", "--force"]
+tests/test_cli_profiles.py:377:def test_set_keeps_the_calibration_date_of_the_profile_it_edits(config_home, capsys):
+tests/test_cli_profiles.py:384:    PrinterProfile(
+tests/test_cli_profiles.py:391:        ["profile", "set", "Measured", "--back-offset", "1,1", "--force"]
+tests/test_cli_profiles.py:395:    profile = PrinterProfile.load("Measured")
+tests/test_cli_profiles.py:396:    assert profile.calibrated_at == "2026-01-02T03:04:05"
+tests/test_cli_profiles.py:397:    assert profile.calibration_version == 2
+tests/test_cli_profiles.py:398:    assert profile.back_offset_x_pt == 1.0
+
+exec
+/usr/bin/zsh -lc "rg -n \"read_text|json.loads|_check_layout_values|math.isfinite|check_values\" deckle/core/project_io.py deckle/core/profiles.py deckle/core/schema.py && sed -n '180,290p' tests/test_project_io.py && sed -n '300,460p' deckle/core/profiles.py && git status --short" in /home/caleb/Projects/Deckle-wt-1214
+ succeeded in 356ms:
+deckle/core/schema.py:47:__all__ = ["describes", "describe", "check_values", "StoredValueError"]
+deckle/core/schema.py:113:            and math.isfinite(value)
+deckle/core/schema.py:149:def check_values(cls: type, values: dict[str, Any], *, subject: str) -> None:
+deckle/core/profiles.py:30:from deckle.core.schema import StoredValueError, check_values
+deckle/core/profiles.py:258:        data = json.loads(path.read_text(encoding="utf-8-sig"))
+deckle/core/profiles.py:275:        # `check_values` after `_supply_bookkeeping`, so the value this
+deckle/core/profiles.py:279:        check_values(cls, kwargs, subject="printer profile field")
+deckle/core/project_io.py:39:from deckle.core.schema import check_values, describe, describes
+deckle/core/project_io.py:239:    Same reasoning as :func:`_check_layout_values`, and the consequences
+deckle/core/project_io.py:281:        if not math.isfinite(data[name]) or data[name] <= 0:
+deckle/core/project_io.py:333:def _check_layout_values(kwargs: dict[str, Any]) -> None:
+deckle/core/project_io.py:336:    See :func:`deckle.core.schema.check_values` -- the rule is shared with
+deckle/core/project_io.py:344:    check_values(LayoutSettings, kwargs, subject="layout setting")
+deckle/core/project_io.py:346:    # `check_values` asks whether `paper` is two numbers. It is not asking
+deckle/core/project_io.py:380:    :func:`_check_layout_values` for why those pull in opposite directions.
+deckle/core/project_io.py:400:    # -- and was removed. `_check_layout_values` refuses a value outside a
+deckle/core/project_io.py:426:    _check_layout_values(kwargs)
+    with pytest.raises(SourceChangedWarning):
+        loaded = load_project(out_path)
+        # If no exception were raised, this would be the silent-substitution
+        # failure mode this test guards against.
+        assert loaded is None  # pragma: no cover - unreachable if raised correctly
+
+
+def _make_profile() -> PrinterProfile:
+    return PrinterProfile(
+        version=1,
+        flip_axis="long",
+        output_face="down",
+        feed_edge="top",
+        reverse_stack=True,
+        imageable_area_pt=(18.0, 18.0, 18.0, 18.0),
+        calibrated_at="2026-08-04T00:00:00",
+        calibration_version=1,
+    )
+
+
+def test_session_log_rotates_and_retains_bounded_generations(tmp_path, monkeypatch):
+    """A-5: the session log is capped and rotated rather than growing
+    forever. Shrink the rotation threshold so the test doesn't have to
+    write 5 MB of records to exercise it."""
+    monkeypatch.setenv("DECKLE_SESSION_LOG_DIR", str(tmp_path))
+    monkeypatch.setattr(session_log, "_MAX_BYTES", 500)
+    monkeypatch.setattr(session_log, "_BACKUP_COUNT", 3)
+
+    profile = _make_profile()
+    for i in range(200):
+        session_log.log_print_job(
+            printer="my_printer",
+            profile=profile,
+            sheets=[i, i + 1, i + 2],
+            dpi=300,
+            pass_index=i % 2,
+        )
+
+    base_path = session_log.session_log_path()
+    assert base_path.exists()
+    assert base_path.stat().st_size <= 500
+
+    # At most _BACKUP_COUNT rolled-over generations are retained --
+    # session_log.jsonl.1 .. .3 -- never an unbounded number of files.
+    rotated = sorted(tmp_path.glob("session_log.jsonl.*"))
+    assert 1 <= len(rotated) <= 3
+    for rotated_file in rotated:
+        assert rotated_file.stat().st_size <= 500 + 512  # allow one record's slack
+
+    no_generation_4 = tmp_path / "session_log.jsonl.4"
+    assert not no_generation_4.exists()
+
+
+# --- Red-team A-3: .deckle files carry filesystem paths and may be shared ---
+
+
+def test_load_project_warns_when_source_path_is_outside_allowed_roots(tmp_path):
+    """A source outside the project dir is surfaced, never opened silently.
+
+    Non-fatal by design: Deckle's normal case is sources living in Downloads
+    or a sync folder, so refusing to load them would break the primary
+    workflow rather than protect it.
+    """
+    from deckle.core.project_io import PathOutsideRootsAdvisory
+
+    outside = tmp_path / "elsewhere" / "book.pdf"
+    outside.parent.mkdir()
+    outside.write_bytes(b"%PDF-1.4\n")
+
+    proj_dir = tmp_path / "proj"
+    proj_dir.mkdir()
+    proj_path = proj_dir / "p.deckle"
+
+    project = _make_project(str(outside), b"%PDF-1.4")
+    save_project(project, str(proj_path))
+
+    with pytest.warns(PathOutsideRootsAdvisory):
+        load_project(str(proj_path), check_sources=False)
+
+
+def test_load_project_callback_can_veto_an_outside_root_path(tmp_path):
+    """A UI that wants a real confirmation prompt gets a veto."""
+    from deckle.core.project_io import PathOutsideRootsWarning
+
+    outside = tmp_path / "elsewhere" / "book.pdf"
+    outside.parent.mkdir()
+    outside.write_bytes(b"%PDF-1.4\n")
+
+    proj_dir = tmp_path / "proj"
+    proj_dir.mkdir()
+    proj_path = proj_dir / "p.deckle"
+
+    project = _make_project(str(outside), b"%PDF-1.4")
+    save_project(project, str(proj_path))
+
+    with pytest.raises(PathOutsideRootsWarning):
+        load_project(
+            str(proj_path),
+            check_sources=False,
+            on_outside_roots=lambda path, roots: False,
+        )
+
+    # Approving proceeds without raising.
+    load_project(
+        str(proj_path),
+        check_sources=False,
+        on_outside_roots=lambda path, roots: True,
+    )
+
+
+def test_traversal_cannot_escape_via_dotdot(tmp_path):
+    the printer, and a file that omits it is not asking for behaviour this
+    build cannot produce -- it is a file written before the field existed,
+    or by a hand that did not know about it, which is the ordinary case
+    the GUIDE invites when it says a hand-edited profile survives. Reading
+    it as :data:`PROFILE_VERSION` says "nothing here came from the future",
+    which is true of every such file, and it is what
+    :func:`_warn_if_newer_profile` then correctly declines to warn about.
+
+    **Supplied by the reader, not defaulted on the dataclass**, and that
+    distinction is load-bearing: ``PrinterProfile(...)`` in code must still
+    name its version, because a caller constructing a profile knows which
+    shape it is building. Only a caller *reading* one does not.
+
+    The five behavioural fields -- ``flip_axis``, ``output_face``,
+    ``feed_edge``, ``reverse_stack``, ``imageable_area_pt`` -- are never
+    supplied here, and neither are ``calibrated_at`` and
+    ``calibration_version``. The first five are measurements: somebody
+    printed a target and read it with a ruler, and a value this reader
+    invented would plan a back pass against a printer nobody measured.
+    ``deckle-cli profile set`` already refuses to create a profile without
+    ``--from`` for that reason -- *"a printer profile has no partial
+    form"* -- and this is the same refusal on the reading side. The last
+    two are claims about a calibration *run*; absent, there is nothing to
+    claim, and saying ``""`` would assert a run that did not happen.
+
+    :param kwargs: the filtered stored values, modified in place.
+    :returns: nothing.
+    """
+    kwargs.setdefault("version", PROFILE_VERSION)
+
+
+def _refuse_missing_measurements(
+    cls: type, name: str, path: Path, kwargs: dict
+) -> None:
+    """Refuse a profile that is missing a field, by name, as a ``ValueError``.
+
+    Without this, ``cls(**kwargs)`` raises ``TypeError``, and the whole
+    cost of the defect is in which callers catch what: the CLI's four
+    ``except`` clauses list ``TypeError`` and report it, and
+    ``print_dialog.resolve_profile`` does not -- so in the desktop app a
+    single unreadable file propagated out of ``PrintDialog.__init__``.
+
+    The required-field set is read off the dataclass rather than written
+    out, so a field added to :class:`PrinterProfile` without a default is
+    covered the day it is added.
+
+    :param cls: the dataclass being built.
+    :param name: the printer, for the message.
+    :param path: the file the values came from, so the user can open it.
+    :param kwargs: the filtered stored values.
+    :returns: nothing.
+    :raises StoredValueError: one or more required fields are absent.
+    """
+    required = [
+        field.name
+        for field in dataclasses.fields(cls)
+        if field.default is dataclasses.MISSING
+        and field.default_factory is dataclasses.MISSING
+    ]
+    missing = [field for field in required if field not in kwargs]
+    if not missing:
+        return
+    raise StoredValueError(
+        f"the calibration for {name!r} is missing "
+        + ", ".join(repr(field) for field in missing)
+        + f". Those are measurements, not settings with a sensible default, "
+        f"so Deckle will not guess them -- guessing wrong prints every back "
+        f"onto the wrong front. The file is {path}. Add them, or delete it "
+        f"and run 'deckle-cli profile set {name} --from "
+        f"{next(iter(BUILTIN_PRESETS))}' to start from a built-in."
+    )
+
+
+def newer_profile_message(name: str, found: int) -> str:
+    """What to tell someone whose calibration came from a newer Deckle.
+
+    :param name: the printer the profile belongs to.
+    :param found: the version stored in the file.
+    :returns: one user-facing sentence.
+    """
+    return (
+        f"the calibration for {name!r} was saved by a newer version of "
+        f"Deckle (profile format {found}; this build reads "
+        f"{PROFILE_VERSION}). It has been loaded, but any setting this "
+        "build does not understand was ignored -- check the reload "
+        "instruction before printing a long run."
+    )
+
+
+def _warn_if_newer_profile(name: str, found: object) -> None:
+    """Emit :class:`NewerProfileAdvisory` for a profile from the future.
+
+    Older and versionless profiles say nothing. An older file is not a
+    surprise: ``load`` drops keys it does not know, and since 2026-09-11
+    :func:`_supply_bookkeeping` reads a versionless file as this build's
+    version rather than refusing it -- which is what makes "say nothing"
+    an answer this function can give at all. Before that, a versionless
+    profile never reached the warning, because it never loaded.
+    ``tests/test_newer_format_warns.py`` pins both halves.
+
+    A *newer* file is different: it may be carrying a measurement that
+    silently did not survive the read.
+    """
+    if not isinstance(found, int) or isinstance(found, bool):
+        return
+    if found <= PROFILE_VERSION:
+        return
+    warnings.warn(newer_profile_message(name, found), NewerProfileAdvisory, stacklevel=3)
+
+
+def _config_dir() -> Path:
+    """The OS-appropriate config directory for Deckle's printer profiles.
+
+    The three-way platform answer now lives in
+    :func:`deckle.core.paths.config_dir`, because the recent-projects list
+    needs the same one and two copies could drift -- leaving a user's
+    profiles somewhere their recent list was not.
+    """
+    return config_dir("printer_profiles")
+
+
+def _safe_profile_stem(name: str) -> str:
+    """``name`` as a filename component that cannot leave its directory.
+
+    A printer name is not a filename and is not the user's to sanitise. On
+    Windows a queue is routinely called ``\\\\server\\queue``, which is an
+    absolute UNC path -- so ``config_dir / f"{name}.json"`` discarded the
+    config directory entirely and wrote the profile onto the print server.
+    ``/``, ``:`` and ``..`` do the same job on the other platforms.
+
+    Percent-encoding rather than replacement, because it is reversible and
+    total: two printers whose names differ only in punctuation still get
+    two files, where mapping every awkward character to ``_`` would have
+    silently merged their calibrations.
+
+    Spaces, hyphens, underscores and dots are left alone. They are harmless
+    in a path component, and this directory is one the GUIDE sends people
+    into to read and delete files by hand -- ``My Test Printer.json`` is
+    findable and ``My%20Test%20Printer.json`` is not. It also means the
+    overwhelmingly common name encodes to exactly what it already was, so
+    no existing profile needs migrating.
+
+    A dot is safe *within* a component but ``.`` and ``..`` name directories,
+    and since every separator is encoded those two exact stems are the only
+    way left to escape. They fall back to encoding everything.
+
+    :param name: the printer name.
+    :returns: a single safe path component, without the suffix.
+    """
+    stem = quote(name, safe=" -_.")
+    if stem.strip(".") == "":
+        return quote(name, safe="")
+    return stem
+
+
+def _profile_path(name: str) -> Path:
+    return _config_dir() / f"{_safe_profile_stem(name)}.json"
+
+
+def saved_profiles() -> dict[str, Path]:
+    """Every calibrated profile on this machine, as ``{name: file}``.
+ M deckle/app/views/arrange_view.py
+ M deckle/cli/commands.py
+ M deckle/cli/values.py
+ M deckle/core/loader.py
+ M deckle/core/printing.py
+ M deckle/core/profiles.py
+ M deckle/core/project_io.py
+ M deckle/core/schema.py
+?? project/specs-1214/logs/
+?? project/specs-1214/reports/
+?? tests/test_cli_overwrite_sources.py
+?? tests/test_nonfinite_and_bom.py
+?? tests/test_range_bounds_ascii_digits.py
+?? tests/test_tiff_no_dpi.py
+

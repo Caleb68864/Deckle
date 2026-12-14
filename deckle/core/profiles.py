@@ -255,7 +255,7 @@ class PrinterProfile:
             legacy = _legacy_profile_path(name)
             if legacy.exists():
                 path = legacy
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
         if not isinstance(data, dict):
             # Valid JSON that is not an object -- `null`, `[]`, a bare
             # string -- went straight to `data.get` and raised

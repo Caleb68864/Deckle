@@ -1,0 +1,360 @@
+OpenAI Codex v0.177.4
+--------
+workdir: /home/caleb/Projects/Deckle-wt-1214
+model: gpt-6-luna
+provider: openai
+approval: on-request
+sandbox: workspace-write [workdir, /tmp, $TMPDIR]
+reasoning effort: medium
+reasoning summaries: none
+session id: 01a275bc-c601-7d21-b3d2-832fe3e5d96c
+--------
+user
+# Standing rules for every Luna spec run
+
+You implement exactly one spec (below the divider) in the Deckle repository, a git worktree at
+`/home/caleb/Projects/Deckle-wt-1214` (branch `harden/2026-12-14`). You run unattended: nobody can answer questions. When
+something is ambiguous, choose the smaller, safer reading, write the choice in your report, continue.
+
+Deckle is a Python Qt desktop app and CLI for bookbinding imposition and printing. CI also runs
+Python 3.11 and 3.12: write code that runs on 3.11. `deckle/core/` is Qt-free, `deckle/cli/` imports
+only core (never PySide6 or `deckle.app`).
+
+## Hard limits
+- Other agents work in this directory now, on specs that own other files. Edit and create only the
+  paths under "Allowed files", plus your report. Never edit or "fix" any other file. If another file
+  must change, describe it in your report under "Needs from others".
+- The main checkout `/home/caleb/Projects/Deckle` is read-only (uncommitted owner changes; its
+  `.venv` is shared). Never write there. Work only inside `/home/caleb/Projects/Deckle-wt-1214`.
+- Do not edit `docs/ROADMAP.md`, `docs/decisions.md`, `CHANGELOG.md`, `pyproject.toml`, `README.md`, `.github/`.
+- No network, no installs, no git commands that write. Never read .env or token files. Tests use `tmp_path`.
+- Never weaken, skip, xfail or delete an existing test. Fix your change instead.
+- Every fix needs a test that FAILS on the old code and passes on the new. Write the test first,
+  run it, see it fail, then fix.
+- No claims about output verified on paper or a printer.
+- Do not start work that belongs to another spec.
+
+## Defaults when the spec does not say
+- A bad input value is an error: `ValueError` from core (message names the value); CLI prints
+  `error: ...` on stderr, exit 1, and writes no output file.
+- Number-must-be-finite: reject NaN, inf, and bool.
+- Name numbered tests `test_NN_<short_name>`. Quote shell globs (zsh).
+
+## Running tests (it imports the worktree, not the main checkout)
+```
+cd /home/caleb/Projects/Deckle-wt-1214 && QT_QPA_PLATFORM=offscreen PYTHONPATH=/home/caleb/Projects/Deckle-wt-1214 PYTHONDONTWRITEBYTECODE=1 /home/caleb/Projects/Deckle/.venv/bin/python -m pytest <paths> -q --tb=short --no-header -p no:cacheprovider
+```
+Full suite: same with no paths (about 2,750 tests, ~7 minutes; run it once at the end). Known
+pre-existing failure: `tests/test_run_sh.py::test_it_actually_runs_the_cli` (no .venv in worktree).
+`from deckle.cli import main` returns the exit code; use `capsys`. Read PDFs with `pikepdf.open`.
+A tiny source PDF: `tests/fixtures/sample.pdf` (copy it into tmp_path).
+
+## Closing steps
+Write `project/specs-1214/reports/NN.md` with headings `## Result` (`complete` only if every
+acceptance line is true, else `partial`), `## Files`, `## Tests` (commands, summary lines),
+`## Decisions` ("Decided by agent (owner may revisit): ..."), `## Not verified` (say: nothing was
+checked on a printer). Final message: same, briefly.
+
+
+---
+
+Depends: none
+Locks: values
+Verify: tests/test_range_bounds_ascii_digits.py
+Requires: tests/test_range_bounds_ascii_digits.py
+
+# 03 - Index ranges are bounded; only ASCII digits count as digits
+
+## Allowed files
+Edit `deckle/core/printing.py`, `deckle/cli/values.py`, `deckle/app/views/arrange_view.py` (only line ~276, the digit
+check) only. Create `tests/test_range_bounds_ascii_digits.py`; report `reports/03.md`.
+
+## Problems (reproduced)
+A. `core/printing.py` (~line 244-262, the sheet/page selection parser): `0-99999999999` is expanded with
+`selection.extend(range(...))` before any bound check and dies with MemoryError. Fix: compare the range against the
+known upper limit (the parser is given the count, or add a cap of 1,000,000 entries) and raise the normal
+`ValueError` ("range ... is too large" or the existing out-of-range wording) before expanding.
+B. `str.isdigit()` accepts `²` and similar, so `--sheets ²` reaches `int()` and prints "invalid literal for int()".
+Sites: `core/printing.py:244`, `cli/values.py:196, 216, 239` (`_parse_dpi`, `_parse_station_count`, a list parser)
+and `app/views/arrange_view.py:276`. Fix: `part.isascii() and part.isdigit()` at each.
+
+## Tests (`tests/test_range_bounds_ascii_digits.py`)
+1. `test_01_huge_sheet_range_is_value_error` (call the printing selection parser directly; find its name with grep).
+2. `test_02_huge_page_range_is_value_error` if pages use the same parser, else skip with note.
+3. `test_03_superscript_digit_sheets_is_value_error` with message not containing "invalid literal".
+4. `test_04_superscript_dpi`, `test_05_superscript_sewing_stations` via the `values.py` parsers.
+5. `test_06_normal_ranges_unchanged`: `1-3,5` style still works.
+
+## Acceptance
+All pass; 01,03,04,05 fail on old code; full suite no new failures.
+
+codex
+I’ll inspect the existing parsers and nearby tests, then add the regression tests first and confirm they fail before changing only the allowed files.
+exec
+/usr/bin/zsh -lc "rg -n \"isdigit|selection\\.extend|parse.*selection|_parse_dpi|_parse_station_count\" deckle/core/printing.py deckle/cli/values.py deckle/app/views/arrange_view.py tests" in /home/caleb/Projects/Deckle-wt-1214
+ succeeded in 269ms:
+deckle/app/views/arrange_view.py:277:            not (part.isascii() and part.isdigit()) for part in bounds
+deckle/cli/values.py:22:from deckle.core.printing import SHEET_SELECTION_EXAMPLE, parse_index_selection
+deckle/cli/values.py:184:def _parse_dpi(value: str) -> int:
+deckle/cli/values.py:196:    if not (text.isascii() and text.isdigit()) or not 1 <= int(text) <= MAX_PREVIEW_DPI:
+deckle/cli/values.py:204:def _parse_station_count(value: str) -> int:
+deckle/cli/values.py:216:    if not (text.isascii() and text.isdigit()):
+deckle/cli/values.py:240:        not (item.isascii() and item.isdigit()) for item in items
+deckle/cli/values.py:373:def _parse_index_selection(
+deckle/cli/values.py:385:    The grammar lives in :func:`deckle.core.printing.parse_index_selection`,
+deckle/cli/values.py:398:        return parse_index_selection(value, noun=noun, example=example, offset=offset)
+deckle/cli/values.py:403:def _parse_sheet_selection(value: str) -> list[int]:
+deckle/cli/values.py:410:    disagree with all three. See :func:`_parse_index_selection`.
+deckle/cli/values.py:417:    return _parse_index_selection(value, noun="sheets", example=SHEET_SELECTION_EXAMPLE)
+deckle/cli/values.py:420:def _parse_page_selection(value: str) -> list[int]:
+deckle/cli/values.py:432:    return _parse_index_selection(
+deckle/core/printing.py:220:def parse_index_selection(
+deckle/core/printing.py:247:            not (part.isascii() and part.isdigit()) for part in bounds
+deckle/core/printing.py:271:        selection.extend(range(start - offset, end - offset + 1))
+deckle/core/printing.py:275:def parse_sheet_selection(value: str) -> list[int]:
+deckle/core/printing.py:286:    return parse_index_selection(value, noun="sheets", example=SHEET_SELECTION_EXAMPLE)
+deckle/core/printing.py:292:    The inverse of :func:`parse_sheet_selection`: ``(4, 5, 6, 7)`` gives
+tests/test_arrange_reorder.py:654:    from deckle.cli import _parse_page_selection
+tests/test_arrange_reorder.py:659:            set(_parse_page_selection(text))
+tests/test_print_dialog.py:950:    from deckle.core.printing import parse_sheet_selection, sheet_selection_text
+tests/test_print_dialog.py:954:        assert tuple(parse_sheet_selection(text)) == indices
+tests/test_dummy.py:133:        [tok for tok in text.split() if tok.isdigit()] for text in faces
+tests/test_cli_package.py:71:    ("_parse_sheet_selection", "tests/test_cli_sheets.py"),
+tests/test_cli_package.py:72:    ("_parse_page_selection", "tests/test_cli_sheets.py"),
+tests/test_docs_are_current.py:421:        assert key in words or key.isdigit(), f"unreadable skip count {group!r}"
+tests/test_cli_sheets.py:18:from deckle.cli import _parse_page_selection, _parse_sheet_selection, main
+tests/test_cli_sheets.py:27:    assert _parse_sheet_selection("0") == [0]
+tests/test_cli_sheets.py:31:    assert _parse_sheet_selection("2,0") == [2, 0]
+tests/test_cli_sheets.py:35:    assert _parse_sheet_selection("1-3") == [1, 2, 3]
+tests/test_cli_sheets.py:39:    assert _parse_sheet_selection("2-2") == [2]
+tests/test_cli_sheets.py:43:    assert _parse_sheet_selection("0,2-4") == [0, 2, 3, 4]
+tests/test_cli_sheets.py:47:    assert _parse_sheet_selection(" 0 , 2 - 3 ") == [0, 2, 3]
+tests/test_cli_sheets.py:58:        _parse_sheet_selection(value)
+tests/test_cli_sheets.py:70:    assert _parse_page_selection("1") == [0]
+tests/test_cli_sheets.py:71:    assert _parse_page_selection("7-9") == [6, 7, 8]
+tests/test_cli_sheets.py:78:        _parse_page_selection("0")
+tests/test_cli_sheets.py:87:        _parse_page_selection("9-7")
+tests/test_cli_sheets.py:93:    assert _parse_page_selection("8,2") == [7, 1]
+tests/test_cli_sheets.py:104:        _parse_page_selection(value)
+tests/test_cli_sheets.py:120:    assert _parse_page_selection(shifted) == _parse_sheet_selection(value)
+tests/test_range_bounds_ascii_digits.py:7:from deckle.core.printing import parse_index_selection
+tests/test_range_bounds_ascii_digits.py:12:        parse_index_selection("0-99999999999", noun="sheets", example="0-2")
+tests/test_range_bounds_ascii_digits.py:17:        parse_index_selection("1-99999999999", noun="pages", example="1-3", offset=1)
+tests/test_range_bounds_ascii_digits.py:22:        parse_index_selection("²", noun="sheets", example="0-2")
+tests/test_range_bounds_ascii_digits.py:27:    from deckle.cli.values import _parse_dpi
+tests/test_range_bounds_ascii_digits.py:30:        _parse_dpi("²")
+tests/test_range_bounds_ascii_digits.py:34:    from deckle.cli.values import _parse_station_count
+tests/test_range_bounds_ascii_digits.py:37:        _parse_station_count("²")
+tests/test_range_bounds_ascii_digits.py:41:    assert parse_index_selection("1-3,5", noun="sheets", example="1-3") == [1, 2, 3, 5]
+
+exec
+/usr/bin/zsh -lc "sed -n '210,285p' deckle/core/printing.py && sed -n '175,250p' deckle/cli/values.py && sed -n '1,120p' tests/test_range_bounds_ascii_digits.py && git status --short" in /home/caleb/Projects/Deckle-wt-1214
+ succeeded in 443ms:
+
+#: The forms ``--sheets`` and the print dialog's sheet box accept, for refusals.
+SHEET_SELECTION_EXAMPLE = (
+    "sheet numbers like 0, 2,0 or 0,2-4 -- counting from 0, as the "
+    "schedule and the warnings do"
+)
+
+_MAX_INDEX_SELECTION_ENTRIES = 1_000_000
+
+
+def parse_index_selection(
+    value: str, *, noun: str, example: str, offset: int = 0
+) -> list[int]:
+    """Comma-separated numbers and inclusive ranges, as a list of indices.
+
+    Order is preserved and repeats are kept, because
+    :func:`deckle.core.export.export` documents both for its ``sheets``
+    argument. Open-ended ranges (``2-``) are not accepted: neither the sheet
+    count nor the page count is known where a CLI flag is read.
+
+    :param value: the text typed.
+    :param noun: what the numbers name, for the messages.
+    :param example: the forms that are accepted, for the messages.
+    :param offset: the base the user counts from.
+    :returns: the indices, in the order named.
+    :raises ValueError: empty, malformed, a range that runs backwards, or a
+        number below ``offset``.
+    """
+    selection: list[int] = []
+    items = [item.strip() for item in value.split(",")]
+    if not value.strip() or any(not item for item in items):
+        raise ValueError(
+            f"invalid {noun} {value!r}: expected {example}"
+        )
+    for item in items:
+        bounds = [part.strip() for part in item.split("-")]
+        if len(bounds) > 2 or any(
+            not (part.isascii() and part.isdigit()) for part in bounds
+        ):
+            raise ValueError(
+                f"invalid {noun} {value!r}: {item!r} is not a {noun[:-1]} "
+                "number or an inclusive range like 2-4"
+            )
+        start = int(bounds[0])
+        end = int(bounds[-1])
+        if start < offset or end < offset:
+            raise ValueError(
+                f"invalid {noun} {value!r}: {noun} are numbered from {offset}"
+            )
+        if len(bounds) == 1:
+            selection.append(start - offset)
+            continue
+        if end < start:
+            raise ValueError(
+                f"invalid {noun} {value!r}: the range {item!r} runs backwards"
+            )
+        if end - start + 1 > _MAX_INDEX_SELECTION_ENTRIES:
+            raise ValueError(
+                f"invalid {noun} {value!r}: the range {item!r} is too large "
+                f"(maximum {_MAX_INDEX_SELECTION_ENTRIES} entries)"
+            )
+        selection.extend(range(start - offset, end - offset + 1))
+    return selection
+
+
+def parse_sheet_selection(value: str) -> list[int]:
+    """The sheet indices a selection string names, in the order named.
+
+    **0-based**, like every other sheet number Deckle prints. A sheet number
+    typed in the print dialog and one passed to ``--sheets`` mean the same
+    sheet.
+
+    :param value: the text typed.
+    :returns: the indices, in the order named.
+    :raises ValueError: empty, malformed, or a range that runs backwards.
+    """
+
+
+#: The finest ``crop-preview --dpi`` accepted. The composite is a picture
+#: someone looks at, and its buffers grow with the square of this: letter at
+#: 600 dpi is already 5100x6600 pixels per page, while 100000 was killed by
+#: the kernel for want of memory.
+MAX_PREVIEW_DPI = 600
+
+
+def _parse_dpi(value: str) -> int:
+    """A ``--dpi`` value, refused here rather than deep in the rasteriser.
+
+    ``0`` used to surface as *"Crop exceeds page dimensions"* and ``-1`` as
+    *"Width and height must be >= 0"*, both from pdfium about a picture the
+    user never mentioned, and ``100000`` ran out of memory.
+
+    :param value: the typed number.
+    :returns: dots per inch, from 1 to :data:`MAX_PREVIEW_DPI`.
+    :raises argparse.ArgumentTypeError: not a whole number in that range.
+    """
+    text = value.strip()
+    if not (text.isascii() and text.isdigit()) or not 1 <= int(text) <= MAX_PREVIEW_DPI:
+        raise argparse.ArgumentTypeError(
+            f"invalid dpi {value!r}: expected a whole number from 1 to "
+            f"{MAX_PREVIEW_DPI}"
+        )
+    return int(text)
+
+
+def _parse_station_count(value: str) -> int:
+    """A ``--sewing-stations`` count: zero for none, never negative.
+
+    ``-3`` used to be accepted, written into the ``.deckle`` and then read
+    as "no stations" by every consumer -- a typo that silently removed the
+    sewing marks rather than saying anything.
+
+    :param value: the typed number.
+    :returns: the count.
+    :raises argparse.ArgumentTypeError: not a whole number, or negative.
+    """
+    text = value.strip()
+    if not (text.isascii() and text.isdigit()):
+        raise argparse.ArgumentTypeError(
+            f"invalid sewing stations {value!r}: expected a whole number of "
+            "stations, 0 for none"
+        )
+    return int(text)
+
+
+def _parse_signature_lengths(value: str) -> tuple[int, ...]:
+    """A ``--signatures`` value as the sheet count of each gathering.
+
+    ``10,10,8`` -- the same shape Bookbinder JS asks for, because a binder
+    who has used one should not have to learn a second notation for the
+    same idea.
+
+    :param value: comma-separated positive integers.
+    :returns: the lengths, in binding order.
+    :raises argparse.ArgumentTypeError: empty, non-numeric, or any value
+        below one. Whether the lengths ADD UP to the document is checked
+        later, by the imposer, because the sheet count is not known until
+        the pages have been read.
+    """
+    items = [item.strip() for item in value.split(",")]
+    if not value.strip() or any(
+        not (item.isascii() and item.isdigit()) for item in items
+    ):
+        raise argparse.ArgumentTypeError(
+            f"invalid signatures {value!r}: expected sheet counts separated "
+            "by commas, such as 10,10,8"
+        )
+    lengths = tuple(int(item) for item in items)
+    if any(length < 1 for length in lengths):
+        raise argparse.ArgumentTypeError(
+            f"invalid signatures {value!r}: every signature must hold at "
+            "least one sheet"
+"""Bounds and ASCII digit handling for index selections."""
+
+import argparse
+
+import pytest
+
+from deckle.core.printing import parse_index_selection
+
+
+def test_01_huge_sheet_range_is_value_error():
+    with pytest.raises(ValueError, match="range.*too large"):
+        parse_index_selection("0-99999999999", noun="sheets", example="0-2")
+
+
+def test_02_huge_page_range_is_value_error():
+    with pytest.raises(ValueError, match="range.*too large"):
+        parse_index_selection("1-99999999999", noun="pages", example="1-3", offset=1)
+
+
+def test_03_superscript_digit_sheets_is_value_error():
+    with pytest.raises(ValueError) as exc:
+        parse_index_selection("²", noun="sheets", example="0-2")
+    assert "invalid literal" not in str(exc.value)
+
+
+def test_04_superscript_dpi():
+    from deckle.cli.values import _parse_dpi
+
+    with pytest.raises(argparse.ArgumentTypeError, match="invalid dpi"):
+        _parse_dpi("²")
+
+
+def test_05_superscript_sewing_stations():
+    from deckle.cli.values import _parse_station_count
+
+    with pytest.raises(argparse.ArgumentTypeError, match="invalid sewing stations"):
+        _parse_station_count("²")
+
+
+def test_06_normal_ranges_unchanged():
+    assert parse_index_selection("1-3,5", noun="sheets", example="1-3") == [1, 2, 3, 5]
+ M deckle/app/views/arrange_view.py
+ M deckle/cli/commands.py
+ M deckle/cli/values.py
+ M deckle/core/loader.py
+ M deckle/core/printing.py
+ M deckle/core/profiles.py
+ M deckle/core/project_io.py
+ M deckle/core/schema.py
+?? project/specs-1214/logs/
+?? project/specs-1214/reports/
+?? tests/test_cli_overwrite_sources.py
+?? tests/test_nonfinite_and_bom.py
+?? tests/test_range_bounds_ascii_digits.py
+?? tests/test_tiff_no_dpi.py
+
