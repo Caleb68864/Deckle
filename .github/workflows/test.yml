@@ -36,8 +36,9 @@ jobs:
     # 3.14 would cancel each other inside a single run, and `fail-fast:
     # false` above exists precisely so all three report.
     concurrency:
-      group: tests-${{ github.ref }}-${{ matrix.python-version }}
-      cancel-in-progress: true
+      # Pushes to the default branch are never cancelled (own group per run id).
+      group: tests-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}-${{ matrix.python-version }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     strategy:
       # Every interpreter reports. A failure on one is a fact about that
       # one, and cancelling the others throws away the comparison that
@@ -121,8 +122,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency:
-      group: docs-${{ github.ref }}
-      cancel-in-progress: true
+      group: docs-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
     steps:
       - uses: actions/checkout@v7
