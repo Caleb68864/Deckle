@@ -1,0 +1,686 @@
+2026-12-14T18:07:15.247157Z ERROR codex_models_manager::manager: failed to load models cache: EOF while parsing a value at line 1 column 0
+OpenAI Codex v0.177.4
+--------
+workdir: /home/caleb/Projects/Deckle-wt-1214
+model: gpt-6-luna
+provider: openai
+approval: on-request
+sandbox: workspace-write [workdir, /tmp, $TMPDIR]
+reasoning effort: medium
+reasoning summaries: none
+session id: 01a275bc-c52b-77c3-b889-2b073a53b13a
+--------
+user
+# Standing rules for every Luna spec run
+
+You implement exactly one spec (below the divider) in the Deckle repository, a git worktree at
+`/home/caleb/Projects/Deckle-wt-1214` (branch `harden/2026-12-14`). You run unattended: nobody can answer questions. When
+something is ambiguous, choose the smaller, safer reading, write the choice in your report, continue.
+
+Deckle is a Python Qt desktop app and CLI for bookbinding imposition and printing. CI also runs
+Python 3.11 and 3.12: write code that runs on 3.11. `deckle/core/` is Qt-free, `deckle/cli/` imports
+only core (never PySide6 or `deckle.app`).
+
+## Hard limits
+- Other agents work in this directory now, on specs that own other files. Edit and create only the
+  paths under "Allowed files", plus your report. Never edit or "fix" any other file. If another file
+  must change, describe it in your report under "Needs from others".
+- The main checkout `/home/caleb/Projects/Deckle` is read-only (uncommitted owner changes; its
+  `.venv` is shared). Never write there. Work only inside `/home/caleb/Projects/Deckle-wt-1214`.
+- Do not edit `docs/ROADMAP.md`, `docs/decisions.md`, `CHANGELOG.md`, `pyproject.toml`, `README.md`, `.github/`.
+- No network, no installs, no git commands that write. Never read .env or token files. Tests use `tmp_path`.
+- Never weaken, skip, xfail or delete an existing test. Fix your change instead.
+- Every fix needs a test that FAILS on the old code and passes on the new. Write the test first,
+  run it, see it fail, then fix.
+- No claims about output verified on paper or a printer.
+- Do not start work that belongs to another spec.
+
+## Defaults when the spec does not say
+- A bad input value is an error: `ValueError` from core (message names the value); CLI prints
+  `error: ...` on stderr, exit 1, and writes no output file.
+- Number-must-be-finite: reject NaN, inf, and bool.
+- Name numbered tests `test_NN_<short_name>`. Quote shell globs (zsh).
+
+## Running tests (it imports the worktree, not the main checkout)
+```
+cd /home/caleb/Projects/Deckle-wt-1214 && QT_QPA_PLATFORM=offscreen PYTHONPATH=/home/caleb/Projects/Deckle-wt-1214 PYTHONDONTWRITEBYTECODE=1 /home/caleb/Projects/Deckle/.venv/bin/python -m pytest <paths> -q --tb=short --no-header -p no:cacheprovider
+```
+Full suite: same with no paths (about 2,750 tests, ~7 minutes; run it once at the end). Known
+pre-existing failure: `tests/test_run_sh.py::test_it_actually_runs_the_cli` (no .venv in worktree).
+`from deckle.cli import main` returns the exit code; use `capsys`. Read PDFs with `pikepdf.open`.
+A tiny source PDF: `tests/fixtures/sample.pdf` (copy it into tmp_path).
+
+## Closing steps
+Write `project/specs-1214/reports/NN.md` with headings `## Result` (`complete` only if every
+acceptance line is true, else `partial`), `## Files`, `## Tests` (commands, summary lines),
+`## Decisions` ("Decided by agent (owner may revisit): ..."), `## Not verified` (say: nothing was
+checked on a printer). Final message: same, briefly.
+
+
+---
+
+Depends: none
+Locks: commands
+Verify: tests/test_cli_overwrite_sources.py
+Requires: tests/test_cli_overwrite_sources.py
+
+# 01 - CLI: never overwrite a project's source PDF; refuse zero-sheet output; unbounded counts
+
+## Allowed files
+Edit `deckle/cli/commands.py` only. Create `tests/test_cli_overwrite_sources.py`; report `reports/01.md`.
+
+## Problems (all reproduced)
+A. `_cmd_export`, `_cmd_impose`, `_cmd_print` (book projects) check `-o` only against `args.source` (the `.deckle`).
+`deckle-cli export p.deckle -o a.pdf`, where `p.deckle` references `a.pdf`, rewrites `a.pdf`. The card paths
+already do the right thing (see `_cmd_export_cards`, `output_path_problem(args.output, asset.ref.path)`); the GUI
+does it in `deckle/app/exporting.py`. Fix: after the project's pages are known, for every non-blank page
+(`is_blank_page`) call `output_path_problem(out, page.ref.path)` and report like the existing message path does.
+Apply to `-o`, every `--split` output path and the `--pass` output path in those commands (find them; some are
+already checked against args.source via `report._report_output_problem(path, args.source)`).
+B. A project that imposes to zero sheets (`"pages": []` or every page `skipped: true`) exports a 0-page PDF, exit 0.
+Fix: in `export`, `impose` and `print` (real runs, not `--dry-run`), if the plan has no sheets print
+`error: nothing to print: every page is skipped or the project has no pages` and return 1, writing no file.
+C. `dummy --pages N` and `calibration-sheet --sheets N` take any integer (`--pages 100000000` runs for minutes,
+`--sheets 100000000` raises MemoryError). Fix: refuse values above 10000 with `error: ... must be at most 10000`
+(exit 1, no file), and values below 1 as they already are.
+D. `_cmd_card_cuts` (about line 166-185) tells a non-card project "card-apply works on card projects"; the message
+must say `card-cuts`. Check how the text is built and fix only that command's wording.
+
+## Tests (`tests/test_cli_overwrite_sources.py`)
+1. `test_01_export_refuses_source_pdf`: build a book `.deckle` from a tmp copy of sample.pdf (use the CLI
+`impose`/`new` path or `deckle.core.project_io` helpers as other tests do; grep tests for how), run
+`main(["export", proj, "-o", src_pdf])`: exit != 0, source bytes unchanged.
+2. `test_02_impose_refuses_source_pdf`: same for `impose`.
+3. `test_03_export_split_refuses_source_pdf`: a `--split` path equal to a source is refused (skip with a note if
+`--split` takes a different form; read `--help`).
+4. `test_04_all_skipped_refused`: all pages skipped -> exit 1, no output file. Also empty pages list.
+5. `test_05_dummy_pages_bounded`, `test_06_calibration_sheets_bounded`: 100000000 -> exit 1, no file, fast.
+6. `test_07_card_cuts_message_names_command`: `card-cuts` on a book project: stderr contains `card-cuts`.
+7. `test_08_normal_export_still_works`: ordinary export to a fresh path exits 0 with a PDF.
+
+## Acceptance
+All tests pass; tests 01,02,04,05,06,07 demonstrably fail on the old code; full suite no new failures.
+
+codex
+I’ll inspect the command implementations and nearby CLI tests, then add the required regression tests first and run them against the current code before making the scoped fix. I’ll keep edits to the allowed command file, the new test file, and the report.
+exec
+/usr/bin/zsh -lc "sed -n '1,260p' deckle/cli/commands.py && rg -n \"_cmd_export|_cmd_impose|_cmd_print|dummy|calibration-sheet|card-cuts|split|all_skipped\" tests deckle/cli" in /home/caleb/Projects/Deckle-wt-1214
+ succeeded in 638ms:
+"""The subcommands, and the glue they share.
+
+Every ``_cmd_*`` here has the same shape and it is worth stating once:
+check the destination before doing any work, resolve the input, impose,
+say what was noticed, write, and say what was written. The order is not
+arbitrary -- validating ``-o`` first is why imposing a 300-page book and
+*then* discovering the output folder does not exist is not something
+Deckle does.
+
+The ``*_or_report`` wrappers live here rather than in
+:mod:`deckle.cli.report` because each of them performs the operation as
+well as reporting it, and the operation is what decides where it belongs.
+
+Three imports are deliberately function-local rather than at the top of
+this module: :mod:`deckle.core.render` pulls in ``pypdfium2``, and ``PIL``
+and :mod:`deckle.core.dummy` are similarly heavy. Hoisting them would make
+every ``deckle-cli info`` pay for the rasteriser.
+"""
+
+from __future__ import annotations
+
+import argparse
+import dataclasses
+import json
+import os
+import sys
+from pathlib import Path
+import warnings
+
+from deckle.core.diagnostics import log_event, log_exception
+from deckle.core.export import export as export_plan
+from deckle.core.layout import (
+    GutterShiftStrategy,
+    LayoutStrategy,
+    SaddleStitchStrategy,
+)
+from deckle.core.loader import (
+    ImportedPages,
+    SourceLoadError,
+    apply_page_selection,
+    load_image_dir,
+    load_pdf,
+)
+from deckle.core.models import LayoutSettings, Project, SourcePage
+from deckle.core.models import is_blank_page
+from deckle.core.card_layout import card_grid, impose_cards
+from deckle.core.cards import active_copy_count, card_output_problems, project_source_pages
+from deckle.core.outputs import describe_write_failure, output_path_problem
+from deckle.core.paper import (
+    GRADE_BASIS_SIZES_IN, caliper_from_weight,
+)
+from deckle.core.paths import atomic_output, write_text_atomic
+from deckle.core.printing import pass_export, plan_passes
+from deckle.core.profiles import BUILTIN_PRESETS, PrinterProfile, saved_profiles
+from deckle.core.project_io import (
+    SourceChangedWarning,
+    SourceMissingError,
+    load_project,
+    save_project,
+)
+from deckle.core.report import (
+    info_report,
+    print_plan_report,
+    profile_entry,
+    profile_list_report,
+    profile_report,
+    schedule_report,
+)
+from deckle.core.schedule import build_schedule, format_schedule_text
+
+from deckle.cli import report, values
+
+
+def _cmd_card_presets(args: argparse.Namespace) -> int:
+    """List the available card size presets."""
+    from deckle.core.card_presets import CARD_PRESETS, UNVERIFIED_NOTICE
+
+    if args.json:
+        presets = []
+        for preset in CARD_PRESETS:
+            width_in, height_in = preset.width_pt / 72, preset.height_pt / 72
+            width_mm, height_mm = preset.width_pt * 25.4 / 72, preset.height_pt * 25.4 / 72
+            presets.append({
+                "key": preset.key, "label": preset.label,
+                "width_pt": preset.width_pt, "height_pt": preset.height_pt,
+                "width_in": width_in, "height_in": height_in,
+                "width_mm": width_mm, "height_mm": height_mm,
+                "source": preset.source,
+            })
+        report._emit_json({"presets": presets, "verified_on_paper": False, "notice": UNVERIFIED_NOTICE})
+        return 0
+    for preset in CARD_PRESETS:
+        width_in, height_in = preset.width_pt / 72, preset.height_pt / 72
+        width_mm, height_mm = preset.width_pt * 25.4 / 72, preset.height_pt * 25.4 / 72
+        print(f"{preset.key:<10} {width_in:g} x {height_in:g} in   "
+              f"{preset.width_pt:g} x {preset.height_pt:g} pt   "
+              f"({width_mm:.1f} x {height_mm:.1f} mm)")
+    print()
+    print("Sizes are trade conventions, not a formal standard. Sources: see docs/GUIDE.md.")
+    print(UNVERIFIED_NOTICE)
+    return 0
+
+
+def _cmd_card_apply(args: argparse.Namespace) -> int:
+    """Apply card settings and save a new card project."""
+    import math
+    from dataclasses import replace
+    from deckle.core.card_presets import apply_preset, UNVERIFIED_NOTICE
+    from deckle.core.card_utilisation import card_utilisation, rotated_deck, utilisation_text
+    from deckle.core.cards import active_copy_count, project_source_pages, validate_card_deck
+    from deckle.core.models import CardDeck
+
+    if not _is_project_file(args.source):
+        print("error: card-apply works on card projects", file=sys.stderr)
+        return 1
+    if report._report_output_problem(args.output, args.source):
+        return 1
+    project = _load_project_or_report(args.source)
+    if project is None:
+        return 1
+    if project.kind != "cards" or not isinstance(project.card_deck, CardDeck):
+        print("error: card-apply works on card projects", file=sys.stderr)
+        return 1
+    deck = project.card_deck
+    try:
+        if args.preset:
+            deck = replace(deck, settings=apply_preset(deck.settings, args.preset))
+        settings = deck.settings
+        if args.cut_marks:
+            settings = replace(settings, cut_marks=True)
+        if args.corner_radius_mm is not None:
+            if not math.isfinite(args.corner_radius_mm) or args.corner_radius_mm <= 0:
+                raise ValueError("corner radius mm must be a finite number greater than zero")
+            settings = replace(settings, corner_radius_pt=args.corner_radius_mm * 72 / 25.4)
+        if args.corner_guide is not None:
+            settings = replace(settings, corner_guide=args.corner_guide)
+        deck = replace(deck, settings=settings)
+        validate_card_deck(deck)
+        if args.rotate_cards:
+            deck = rotated_deck(deck)
+            validate_card_deck(deck)
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    for source in project_source_pages(project):
+        problem = output_path_problem(args.output, source.ref.path)
+        if problem:
+            print(f"error: {problem}", file=sys.stderr)
+            return 1
+    updated = dataclasses.replace(project, card_deck=deck)
+    try:
+        save_project(updated, args.output)
+    except OSError as exc:
+        report._report_write_failure(args.output, exc)
+        return 1
+    print(f"wrote {args.output}")
+    print(f"size: {deck.settings.width_pt:g} x {deck.settings.height_pt:g} pt")
+    print(f"corner guides: {deck.settings.corner_guide}")
+    print(f"rotated: {'yes' if args.rotate_cards else 'no'}")
+    if args.rotate_cards:
+        print("note: the back side's orientation after rotating is not verified on paper.")
+    print(utilisation_text(card_utilisation(deck.settings, updated.layout.paper, copies=active_copy_count(deck))))
+    print(UNVERIFIED_NOTICE)
+    return 0
+
+
+def _cmd_card_cuts(args: argparse.Namespace) -> int:
+    """Write a numbered cut-order sheet for a card project."""
+    from deckle.core.card_cuts import cut_order_summary, cut_plan, write_cut_order_pdf
+    from deckle.core.card_presets import UNVERIFIED_NOTICE
+    from deckle.core.models import CardDeck
+
+    if not _is_project_file(args.source):
+        print("error: card-cuts works on card projects", file=sys.stderr)
+        return 1
+    if report._report_output_problem(args.output, args.source):
+        return 1
+    project = _load_project_or_report(args.source)
+    if project is None:
+        return 1
+    if project.kind != "cards" or not isinstance(project.card_deck, CardDeck):
+        print("error: card-cuts works on card projects", file=sys.stderr)
+        return 1
+    for source in project_source_pages(project):
+        problem = output_path_problem(args.output, source.ref.path)
+        if problem:
+            print(f"error: {problem}", file=sys.stderr)
+            return 1
+    deck = project.card_deck
+    try:
+        cuts = cut_plan(deck.settings, project.layout.paper)
+        count = write_cut_order_pdf(deck.settings, project.layout.paper, args.output)
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    except OSError as exc:
+        report._report_write_failure(args.output, exc)
+        return 1
+    summary = cut_order_summary(cuts)
+    if args.json:
+        report._emit_json({
+            "output": args.output,
+            "cuts": [dataclasses.asdict(cut) for cut in cuts],
+            "summary": summary,
+            "verified_on_paper": False,
+            "notice": UNVERIFIED_NOTICE,
+        })
+    else:
+        print(f"wrote {args.output}")
+        print(f"cuts: {count} ({summary['horizontal']} horizontal, then {summary['vertical']} vertical)")
+        print(UNVERIFIED_NOTICE)
+    return 0
+
+
+
+def _paper_thickness_from_args(args) -> float:
+    """One sheet's caliper, from whichever way the user stated the paper.
+
+    Two ways to say one thing is fine; a silent precedence between them is
+    not, so giving both is refused rather than resolved. Someone who sets
+    a weight and forgets an old `--paper-thickness` in a script would
+    otherwise get a book bound to a number they did not give.
+
+    :param args: the parsed arguments.
+    :returns: the caliper in points, or ``0.0`` when unset.
+    :raises ValueError: both forms were given, or pounds without a grade.
+    """
+    weight = getattr(args, "paper_weight", None)
+    thickness = getattr(args, "paper_thickness", 0.0)
+    if weight is None:
+        return thickness
+    if thickness:
+        raise ValueError(
+            "give either --paper-weight or --paper-thickness, not both: "
+            "they are two ways to describe the same sheet, and there is no "
+            "sensible rule for which one wins"
+        )
+    value, unit = weight
+    grade = None
+    if unit == "lb":
+        grade = getattr(args, "paper_grade", None)
+        if grade is None:
+            raise ValueError(
+                "--paper-weight in pounds also needs --paper-grade: a US "
+                "basis weight means nothing without one, and 20lb is 75gsm "
+                "as bond but 54gsm as cover. Expected one of "
+                + ", ".join(sorted(GRADE_BASIS_SIZES_IN))
+            )
+    return caliper_from_weight(value, unit, args.paper_type, grade)
+
+
+
+def _source_kind(path: str) -> str:
+    """What ``source`` is, in the vocabulary the reports use.
+
+    :param path: the path the user named.
+    :returns: ``"project"``, ``"images"`` or ``"pdf"``.
+    """
+    if _is_project_file(path):
+        return "project"
+deckle/cli/__init__.py:6:``card-presets``, ``card-apply``, ``card-cuts``,
+deckle/cli/__init__.py:7:``crop-preview``, ``dummy``, ``print`` and ``profile``.
+deckle/cli/__init__.py:45:    _cmd_dummy,
+deckle/cli/__init__.py:46:    _cmd_export,
+deckle/cli/__init__.py:47:    _cmd_impose,
+deckle/cli/__init__.py:49:    _cmd_print,
+tests/test_repeated_source_page.py:39:from deckle.core.dummy import make_numbered_pdf
+tests/test_cli.py:219:def _dummy(tmp_path, pages: int = 8):
+tests/test_cli.py:221:    assert main(["dummy", "-o", str(path), "--pages", str(pages)]) == 0
+tests/test_cli.py:228:    source = _dummy(tmp_path, 8)
+tests/test_cli.py:242:    source = _dummy(tmp_path, 8)
+tests/test_cli.py:265:    source = _dummy(tmp_path, 4)
+tests/test_cli.py:268:    def all_skipped(path):
+tests/test_cli.py:274:    monkeypatch.setattr(commands, "_load_source", all_skipped)
+tests/test_cli.py:284:    source = _dummy(tmp_path, 4)
+tests/test_cli.py:302:    source = _dummy(tmp_path, 4)
+tests/test_cli.py:421:        tmp_path, "--slack-to", "split", "--start-on-verso", "--landscape-policy", "scale"
+tests/test_cli.py:423:    assert layout.slack_to == "split"
+tests/test_cli.py:457:        (("--slack-to", "split"), "--slack-to"),
+tests/test_dummy.py:1:"""The numbered dummy: a document whose only content is its own page order.
+tests/test_dummy.py:32:from deckle.core.dummy import make_numbered_pdf
+tests/test_dummy.py:52:    out = os.path.join(str(tmp_path), "dummy.pdf")
+tests/test_dummy.py:60:    out = os.path.join(str(tmp_path), "dummy.pdf")
+tests/test_dummy.py:71:    out = os.path.join(str(tmp_path), "dummy.pdf")
+tests/test_dummy.py:80:    out = os.path.join(str(tmp_path), "dummy.pdf")
+tests/test_dummy.py:92:    out = os.path.join(str(tmp_path), "dummy.pdf")
+tests/test_dummy.py:98:def test_the_dummy_survives_the_real_imposition_path(tmp_path):
+tests/test_dummy.py:103:    src = os.path.join(str(tmp_path), "dummy.pdf")
+tests/test_dummy.py:123:    src = os.path.join(str(tmp_path), "dummy.pdf")
+tests/test_dummy.py:133:        [tok for tok in text.split() if tok.isdigit()] for text in faces
+tests/test_off_thread_jobs.py:231:    lines = [ln for ln in result.stdout.splitlines() if ln.startswith("REPORT ")]
+tests/test_off_thread_jobs.py:621:    """The CLI's path, which must not have lost the check in the split."""
+tests/test_off_thread_jobs.py:674:    lines = [ln for ln in result.stdout.splitlines() if ln.startswith("REPORT ")]
+tests/test_cli_errors.py:222:    events = [json.loads(line)["event"] for line in log.read_text().splitlines() if line]
+tests/test_diagnostics.py:35:    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
+tests/test_binding_edge_meanings.py:3:The v2 design asked whether to split it into ``reading_direction`` -- a
+tests/test_binding_edge_meanings.py:5:agent 2026-11-21 (owner may revisit): **not split**. The field and the file
+tests/test_export.py:1095:        line for line in stream.decode("latin-1").splitlines()
+tests/test_export.py:1099:    a, b, c, d, e, f = (float(v) for v in matrices[0].split()[:6])
+tests/test_export.py:1186:    a, b, c, d = (float(v) for v in export._rotation_matrix(90, 0.0, 0.0).split()[:4])
+tests/test_settings_exposure.py:56:    "--split": (
+tests/test_settings_exposure.py:95:    # preview the damage". `deckle-cli calibration-sheet` is that preview:
+tests/test_settings_exposure.py:105:    "--back-offset": "calibration; measurable via calibration-sheet, but the app has no wizard",
+tests/test_settings_exposure.py:124:    "--page-size": "`dummy` writes a scratch document; it is not a project",
+tests/test_settings_exposure.py:125:    # `calibration-sheet` prints a fixed target, not the user's document.
+tests/test_settings_exposure.py:130:    "--orientation": "`calibration-sheet` writes both by default; doing one is doing half",
+tests/test_settings_exposure.py:236:    "slack_to": "split",
+tests/test_repo_hygiene.py:47:            for path in result.stdout.split("\0")
+tests/test_repo_hygiene.py:49:            for part in path.split("/")
+tests/test_single_source_decisions.py:52:                    yield os.path.relpath(path, ROOT), number, line.split("#", 1)[0]
+tests/test_ui_surface.py:212:    """Contrast case: the same side under ``"folio"`` splits into two cells,
+tests/test_ui_surface.py:463:    proves the folio branch actually splits at the fold. Asserted via
+tests/test_ui_surface.py:539:# -- the main window's splitter layout ----------------------------------
+tests/test_ui_surface.py:555:def test_the_window_splits_controls_from_the_sheets():
+tests/test_ui_surface.py:561:    assert "QSplitter" in source, "the main window no longer splits its panes"
+tests/test_ui_surface.py:562:    assert "self.splitter" in source
+tests/test_ui_surface.py:563:    assert "self.output_splitter" in source
+tests/test_ui_surface.py:589:    assert "self.splitter.setSizes([440, 840])" in source
+tests/test_ui_surface.py:591:    assert "self.splitter.setStretchFactor(0, 0)" in source
+tests/test_ui_surface.py:592:    assert "self.splitter.setStretchFactor(1, 1)" in source
+tests/test_ui_surface.py:612:    # Precisely: the preview and the page grid go to the output splitter,
+tests/test_duplex_submission.py:186:                    code = line.split("#", 1)[0]
+tests/test_cli_signature_export.py:18:    assert main(["dummy", "-o", str(path), "--pages", "32"]) == 0
+tests/test_cli_signature_export.py:63:@pytest.mark.parametrize("flags", [["--signature", "1"], ["--split"]])
+tests/test_cli_signature_export.py:74:        (["--signature", "1", "--split"], "either --signature or --split"),
+tests/test_cli_signature_export.py:76:        (["--sheets", "0", "--split"], "either --sheets or --split"),
+tests/test_cli_signature_export.py:86:def test_split_writes_one_file_per_signature_in_binding_order(book, tmp_path, capsys):
+tests/test_cli_signature_export.py:88:    assert main(["export", book, "-o", str(out), *FOLIO, "--split"]) == 0
+tests/test_cli_signature_export.py:98:def test_split_checks_every_path_before_writing_any(book, tmp_path, capsys):
+tests/test_cli_signature_export.py:101:    assert main(["export", book, "-o", str(tmp_path / "out.pdf"), *FOLIO, "--split"]) == 1
+tests/test_cli_signature_export.py:107:def test_split_carries_the_pass_and_says_the_instruction_once(book, tmp_path, capsys):
+tests/test_cli_signature_export.py:110:        "export", book, "-o", str(out), *FOLIO, "--split", "--pass", "back",
+tests/test_cli_signature_export.py:120:def test_split_on_a_dry_run_writes_nothing(book, tmp_path, capsys):
+tests/test_cli_signature_export.py:122:    assert main(["export", book, "-o", str(out), *FOLIO, "--split", "--dry-run"]) == 0
+tests/test_layout_panel_widgets.py:194:def test_page_setup_is_split_across_tabs(panel):
+tests/test_layout_panel_widgets.py:241:def test_every_control_survives_the_split(panel):
+tests/test_scaffolding_is_gone.py:23:``cli._cmd_impose``, the two ``getattr``-defaulted flags in
+tests/test_scaffolding_is_gone.py:68:        line for line in source.splitlines() if line.strip() == "pass"
+tests/test_scaffolding_is_gone.py:110:    source = inspect.getsource(commands._cmd_impose)
+tests/test_custom_signatures.py:26:from deckle.core.signatures import split_signatures_at
+tests/test_custom_signatures.py:47:    assert split_signatures_at(6, (3, 2, 1)) == [(0, 1, 2), (3, 4), (5,)]
+tests/test_custom_signatures.py:51:    groups = split_signatures_at(10, (4, 3, 3))
+tests/test_custom_signatures.py:58:        split_signatures_at(10, (4, 4))
+tests/test_custom_signatures.py:66:        split_signatures_at(4, (2, 0, 2))
+tests/test_custom_signatures.py:71:        split_signatures_at(4, (5, -1))
+tests/test_custom_signatures.py:76:        split_signatures_at(4, ())
+tests/test_custom_signatures.py:80:    assert split_signatures_at(3, (3,)) == [(0, 1, 2)]
+tests/test_backend.py:72:def test_chunked_splits_into_bounded_groups():
+tests/test_core_purity.py:97:    assert result.stdout.split() == ["purityprobe.guilty", "PySide6.QtWidgets"]
+tests/test_core_purity.py:134:    leaked = [name for name in result.stdout.strip().split(",") if name]
+tests/test_core_purity.py:154:    leaked = [name for name in result.stdout.strip().split(",") if name]
+tests/test_cli_package.py:85:    """The split must not quietly narrow ``deckle.cli``'s surface."""
+tests/test_cli_package.py:145:                    imported.add(node.module.split(".")[2])
+tests/test_cli_package.py:149:                        imported.add(alias.name.split(".")[2])
+tests/test_defaults.py:106:    """`split_signatures_at` refuses lengths that do not sum to the sheet
+tests/test_docs_are_current.py:58:    section = text.split("\n## 8 · CLI reference", 1)[1]
+tests/test_docs_are_current.py:59:    return section.split("\n## 9 ", 1)[0]
+tests/test_docs_are_current.py:65:    block = text.split("deckle/core/", 1)[1].split("```", 1)[0]
+tests/test_docs_are_current.py:477:        re.split(r"[<>=!\[; ]", dep, maxsplit=1)[0].lower()
+tests/test_docs_are_current.py:564:    assert min(versions, key=lambda v: int(v.split(".")[1])) == floor, versions
+tests/test_folding_dummy_in_app.py:1:"""Save a folding dummy: this book's imposition, numbered, ready to fold.
+tests/test_folding_dummy_in_app.py:4:revisit). ``deckle-cli dummy`` writes a numbered source to impose by hand;
+tests/test_folding_dummy_in_app.py:36:    from deckle.core.dummy import make_numbered_pdf, stand_in_project
+tests/test_folding_dummy_in_app.py:57:def test_the_dummy_folds_as_the_book_does():
+tests/test_folding_dummy_in_app.py:59:    from deckle.core.dummy import make_numbered_pdf, stand_in_project
+tests/test_folding_dummy_in_app.py:66:        dummy = impose_project(stand_in_project(project, load_pdf(path)))
+tests/test_folding_dummy_in_app.py:69:    assert len(dummy.sheets) == len(real.sheets)
+tests/test_folding_dummy_in_app.py:70:    assert [s.sheet_indices for s in dummy.signatures] == [s.sheet_indices for s in real.signatures]
+tests/test_folding_dummy_in_app.py:72:    # The dummy's numbers are list positions: page i is numbered i + 1.
+tests/test_folding_dummy_in_app.py:73:    first = dummy.sheets[0].front.pages
+tests/test_folding_dummy_in_app.py:110:    target = str(tmp_path / "book-dummy.pdf")
+tests/test_folding_dummy_in_app.py:115:def test_the_app_writes_the_imposed_dummy(_app, tmp_path, monkeypatch):
+tests/test_folding_dummy_in_app.py:116:    from deckle.app.exporting import save_folding_dummy_as
+tests/test_folding_dummy_in_app.py:121:    save_folding_dummy_as(window)
+tests/test_folding_dummy_in_app.py:127:        # The folio's outer sheet front carries 8 and 1, as the dummy's own
+tests/test_folding_dummy_in_app.py:133:    assert shown[-1].startswith("Saved a folding dummy")
+tests/test_folding_dummy_in_app.py:136:def test_a_card_project_is_told_a_dummy_is_for_books(_app, tmp_path, monkeypatch):
+tests/test_folding_dummy_in_app.py:137:    from deckle.app.exporting import DUMMY_CARDS_MESSAGE, save_folding_dummy_as
+tests/test_folding_dummy_in_app.py:146:    save_folding_dummy_as(window)
+tests/test_folding_dummy_in_app.py:155:    entry = next(i for m in MENUS for i in m.items if i.action == "save_folding_dummy")
+tests/test_print_needs_a_document.py:292:    return json.loads(result.stdout.strip().splitlines()[-1])
+tests/test_docs_build.py:68:        line for line in (result.stdout + result.stderr).splitlines()
+tests/test_app_directories.py:45:    """The one platform where the split is real, and the reason the
+tests/test_packaging_audit.py:86:               for part in entry.split("/"))
+tests/test_packaging_audit.py:120:    hits = [entry for entry in _bundle_entries() if entry.split("/")[0] == leaked]
+tests/test_packaging_audit.py:229:    r"""A literal TAB in a path is invisible and splits the argument.
+tests/test_packaging_audit.py:275:    # one is the `goto :package` dispatch line, and splitting there lands in
+tests/test_packaging_audit.py:278:    package_target = raw.split("\n:package", 1)[1].split("goto :done", 1)[0]
+tests/conftest.py:250:    no-debris tests for ``export`` and ``dummy`` were passing without any
+tests/test_suite_imports_only_declared_dependencies.py:67:                names.add(alias.name.split(".")[0])
+tests/test_suite_imports_only_declared_dependencies.py:69:            names.add(node.module.split(".")[0])
+tests/test_recorded_printer.py:160:        [sys.executable, "-m", "deckle.cli", "dummy", "-o", str(source),
+tests/test_preview_profile.py:271:    return json.loads(result.stdout.strip().splitlines()[-1])
+tests/test_layout_panel_refresh.py:221:        margin_bottom_pt=13.0, margin_outer_pt=14.0, slack_to="split",
+tests/test_layout_panel_refresh.py:238:    assert panel._slack_keys[panel.slack_combo.currentIndex()] == "split"
+tests/test_cli_sheets.py:116:        "-".join(str(int(part) + 1) for part in item.strip().split("-"))
+tests/test_cli_sheets.py:117:        for item in value.split(",")
+tests/test_console_scripts.py:160:    for number, line in enumerate(text.splitlines(), start=1):
+tests/test_gui_shell.py:285:    return json.loads(result.stdout.strip().splitlines()[-1])
+tests/test_session_log_records_the_chunk.py:89:        for line in path.read_text(encoding="utf-8").splitlines()
+tests/test_import_view.py:197:    events = [json.loads(line)["event"] for line in log.read_text().splitlines() if line]
+tests/test_cli_overwrite_sources.py:36:def test_03_export_split_refuses_source_pdf(book):
+tests/test_cli_overwrite_sources.py:38:    assert main(["export", str(proj), "-o", str(src.with_name("source-sig-01.pdf")), "--split", "--fold-scheme", "folio"]) == 1
+tests/test_cli_overwrite_sources.py:41:def test_04_all_skipped_refused(tmp_path):
+tests/test_cli_overwrite_sources.py:58:def test_05_dummy_pages_bounded(tmp_path, capsys):
+tests/test_cli_overwrite_sources.py:60:    assert main(["dummy", "-o", str(out), "--pages", "100000000"]) == 1
+tests/test_cli_overwrite_sources.py:67:    assert main(["calibration-sheet", "-o", str(out), "--sheets", "100000000"]) == 1
+tests/test_cli_overwrite_sources.py:74:    assert main(["card-cuts", str(proj), "-o", str(tmp_path / "cuts.pdf")]) == 1
+tests/test_cli_overwrite_sources.py:75:    assert "card-cuts" in capsys.readouterr().err
+tests/test_output_command_parity.py:4:``crop-preview`` and ``dummy``. Each was built correctly on its own, and
+tests/test_output_command_parity.py:12:- ``dummy`` validated, wrote straight to its target, and let a
+tests/test_output_command_parity.py:71:    pytest.param("dummy", ".pdf",
+tests/test_output_command_parity.py:72:                 lambda o: ("dummy", "--pages", "8", "-o", o),
+tests/test_output_command_parity.py:73:                 lambda o: ("dummy", "--pages", "16", "-o", o),
+tests/test_output_command_parity.py:74:                 id="dummy"),
+tests/test_output_command_parity.py:164:    flattened = " ".join(source.split())
+tests/test_printer_requery.py:253:    lines = [ln for ln in result.stdout.splitlines() if ln.startswith("REPORT ")]
+tests/test_auto_crop.py:97:    odd, even = auto_crop_insets(_pages(path, 2), split_parity=False)
+tests/test_auto_crop.py:108:    odd, even = auto_crop_insets(_pages(path, 2), split_parity=False)
+tests/test_auto_crop.py:165:    odd, even = auto_crop_insets(pages, split_parity=False)
+tests/test_integration_signatures.py:195:            layout_module, "split_signatures",
+tests/test_integration_signatures.py:196:            wraps=signatures_module.split_signatures,
+tests/test_integration_signatures.py:197:        ) as mock_split_signatures,
+tests/test_integration_signatures.py:220:    assert mock_split_signatures.called, "signatures.split_signatures was never invoked"
+tests/test_guide_claims_are_true.py:107:        assert f"`{name}`" in text.split("Two commands make it")[1][:400], (
+tests/test_guide_claims_are_true.py:169:    block = _read(GUIDE).split("**5. Impose.**", 1)[1].split("**6. ", 1)[0]
+tests/test_hardening_printing.py:57:    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
+tests/test_hardening_printing.py:721:                    code = line.split("#", 1)[0]
+tests/test_card_aids_docs.py:14:    return text.split("#### Card sizes and cut aids", 1)[1].split("\n### ", 1)[0]
+tests/test_card_aids_docs.py:38:    rendered_text = " ".join(_section().replace(">", " ").split())
+tests/test_card_aids_docs.py:51:    assert all(command in section for command in ("card-presets", "card-apply", "card-cuts"))
+tests/test_card_aids_docs.py:54:    parser.parse_args(["card-cuts", "x.deckle", "-o", "x.pdf"])
+tests/test_run_bat.py:99:    blocks = re.split(r"^:(\w+)", _text(), flags=re.MULTILINE)[1:]
+tests/test_run_bat.py:109:    header = _text().split("rem ===", 2)[1]
+tests/test_run_bat.py:155:    for line in text.splitlines():
+tests/test_card_aids_cli.py:33:    lines = capsys.readouterr().out.splitlines()
+tests/test_card_aids_cli.py:34:    assert [line.split()[0] for line in lines[:5]] == ["poker", "bridge", "tarot", "mini_us", "mini_euro"]
+tests/test_about.py:33:    assert text.splitlines()[0] == f"deckle {__version__}"
+tests/test_about.py:155:            "print([m for m in sys.modules if m.split('.')[0] in "
+tests/test_hardening_io.py:62:        for line in path.read_text(encoding="utf-8").splitlines()
+tests/test_registration_target.py:96:    args = parser.parse_args(["calibration-sheet", "-o", str(tmp_path / "cal.pdf")])
+tests/test_layout_panel_settings.py:144:    document is imposed, and `split_signatures_at` already refuses a
+tests/test_card_project_startup.py:47:        assert window.splitter.sizes()[0] >= 520
+tests/test_card_project_startup.py:48:        assert window.output_splitter.isHidden()
+tests/test_card_project_startup.py:65:        assert not window.output_splitter.isHidden()
+tests/test_integration.py:64:        name for name in view_modules if name.rsplit(".", 1)[-1] not in main_source
+tests/test_render_concurrency.py:41:from deckle.core.dummy import make_numbered_pdf
+tests/test_render_concurrency.py:70:            failures.append(traceback.format_exc().strip().splitlines()[-1])
+tests/test_render_concurrency.py:207:                code = line.split("#", 1)[0]
+tests/test_imposition_properties.py:39:from deckle.core.signatures import fold_reading_order, saddle_order, split_signatures  # noqa: E402
+tests/test_imposition_properties.py:285:def test_split_signatures_partitions_without_gaps_or_overlap(sheet_count, per_sig):
+tests/test_imposition_properties.py:286:    groups = split_signatures(sheet_count, per_sig)
+tests/test_composite.py:171:    """`auto_crop_insets` splits odd from even by default, because a scan's
+tests/test_composite.py:203:    left = float(reported.split("--crop ")[1].split(",")[0].rstrip("pt"))
+tests/test_save_signatures_in_app.py:1:"""Save signatures as separate PDFs: the app's half of ``export --split``.
+tests/test_save_signatures_in_app.py:72:    from deckle.core.outputs import signature_split_paths
+tests/test_save_signatures_in_app.py:80:    expected = signature_split_paths(str(tmp_path / "book.pdf"), 4)
+tests/test_save_signatures_in_app.py:116:    from deckle.cli.commands import _split_paths
+tests/test_save_signatures_in_app.py:117:    from deckle.core.outputs import signature_split_paths
+tests/test_save_signatures_in_app.py:119:    assert _split_paths("/a/b.pdf", 3) == signature_split_paths("/a/b.pdf", 3)
+tests/test_schedule.py:818:    assert "deckle-cli dummy" in text
+tests/test_cell_geometry.py:116:    ("DIGEST", "left", "split"): [
+tests/test_cell_geometry.py:134:    ("DIGEST", "right", "split"): [
+tests/test_cell_geometry.py:154:    ("WIDE", "left", "split"): [
+tests/test_cell_geometry.py:172:    ("WIDE", "right", "split"): [
+tests/test_cell_geometry.py:274:@pytest.mark.parametrize("slack", ["gutter", "outer", "split"])
+tests/test_cell_geometry.py:388:        slack_to="split",
+tests/test_cell_geometry.py:403:    assert top == pytest.approx(bottom)   # vertical slack is always split
+tests/test_cell_geometry.py:406:    # slack_to="split" shares the 21.6pt of horizontal slack evenly, so the
+tests/test_cli_numeric_bounds.py:76:    ["dummy"], ["calibration-sheet"],
+tests/test_run_sh.py:42:    body = _text().split('case "$CMD" in', 1)[1].split("\nesac", 1)[0]
+tests/test_run_sh.py:45:        for name in match.group(1).split("|"):
+tests/test_run_sh.py:98:    assert "QPrinterInfo" in doctor.split("timeout", 1)[1]
+tests/test_layout_panel_table.py:376:        margin_outer_pt=14.0, slack_to="split", margins_linked=False,
+tests/test_import_failure_status.py:161:    return json.loads(result.stdout.strip().splitlines()[-1])
+tests/test_card_cuts_cli.py:37:    assert main(["card-cuts", str(source), "-o", str(output)]) == 0
+tests/test_card_cuts_cli.py:46:    assert main(["card-cuts", str(source), "-o", str(tmp_path / "cuts.pdf")]) == 0
+tests/test_card_cuts_cli.py:53:    assert main(["card-cuts", str(source), "-o", str(output), "--json"]) == 0
+tests/test_card_cuts_cli.py:67:    assert main(["card-cuts", str(source), "-o", str(source)]) == 1
+tests/test_card_cuts_cli.py:68:    assert main(["card-cuts", str(source), "-o", asset_path]) == 1
+tests/test_card_cuts_cli.py:77:    assert main(["card-cuts", str(source), "-o", str(tmp_path / "cuts.pdf")]) == 1
+tests/test_card_cuts_cli.py:84:    assert main(["card-cuts", str(source), "-o", str(output)]) == 1
+tests/test_signatures.py:1:"""Tests for deckle.core.signatures: split_signatures, saddle_order,
+tests/test_signatures.py:13:from deckle.core.signatures import fold_reading_order, saddle_order, split_signatures
+tests/test_signatures.py:19:def test_split_signatures_properties_hold_across_counts():
+tests/test_signatures.py:22:            groups = split_signatures(sheet_count, sheets_per_signature)
+tests/test_signatures.py:40:def test_split_signatures_single_group_when_sheets_per_signature_exceeds_count():
+tests/test_signatures.py:41:    groups = split_signatures(3, 8)
+tests/test_signatures.py:45:def test_split_signatures_empty_when_sheet_count_zero():
+tests/test_signatures.py:46:    assert split_signatures(0, 4) == []
+tests/test_signatures.py:49:def test_split_signatures_rejects_non_positive_sheets_per_signature():
+tests/test_signatures.py:51:        split_signatures(10, 0)
+tests/test_open_project_flush.py:161:    return json.loads(result.stdout.strip().splitlines()[-1])
+tests/test_blank_insertion.py:204:    events = [json.loads(line)["event"] for line in log.read_text().splitlines() if line]
+tests/test_grain_and_spine.py:162:    assert "-" in text.split("Spine thickness")[1].split("\n")[0]
+tests/test_newer_format_warns.py:224:# `calibration-sheet` now exists, so hand-written profiles are about to be
+tests/test_tooltips_everywhere.py:104:    lines = [ln for ln in result.stdout.splitlines() if ln.startswith("REPORT ")]
+tests/test_ci_workflow.py:49:    lines = text.splitlines()
+tests/test_ci_workflow.py:66:        line for line in text.splitlines() if line.startswith("concurrency:")
+tests/test_cli_output_durability.py:123:def test_a_dummy_page_count_below_one_is_reported(tmp_path):
+tests/test_cli_output_durability.py:126:    traceback, because ``_cmd_dummy`` caught only ``OSError`` -- the same
+tests/test_cli_output_durability.py:129:    out = os.path.join(str(tmp_path), "dummy.pdf")
+tests/test_cli_output_durability.py:131:        [sys.executable, "-m", "deckle.cli", "dummy", "--pages", "0", "-o", out],
+tests/test_cli_output_durability.py:142:def test_a_failed_dummy_write_keeps_the_previous_one(tmp_path, torn_write):
+tests/test_cli_output_durability.py:145:    out = os.path.join(str(tmp_path), "dummy.pdf")
+tests/test_cli_output_durability.py:146:    assert _run("dummy", "--pages", "8", "-o", out) == 0
+tests/test_cli_output_durability.py:150:        _run("dummy", "--pages", "16", "-o", out)
+tests/test_cli_output_durability.py:169:    pytest.param(("dummy", "--pages", "8"), ("dummy", "--pages", "16"), id="dummy"),
+tests/test_layout.py:154:def test_split_preserves_the_inner_outer_difference():
+tests/test_layout.py:155:    """slack_to="split" shares the width evenly, so the requested
+tests/test_layout.py:159:                 slack_to="split")
+tests/test_layout.py:165:def test_split_with_equal_margins_centres_the_content():
+tests/test_layout.py:168:                 slack_to="split")
+tests/test_layout.py:546:                     margin_bottom_pt=18.0, slack_to="split")
+tests/test_layout.py:556:    for slack in ("gutter", "outer", "split"):
+tests/test_layout.py:638:@pytest.mark.parametrize("target", ["gutter", "outer", "split"])
+tests/test_layout.py:651:@pytest.mark.parametrize("target", ["gutter", "outer", "split"])
+tests/test_layout.py:666:    for target in ("gutter", "outer", "split"):
+tests/test_gui_workflow.py:60:    return json.loads(result.stdout.strip().splitlines()[-1])
+deckle/cli/options.py:165:        "--slack-to", dest="slack_to", choices=["gutter", "outer", "split"],
+deckle/cli/options.py:171:        "punch or a sewing template. split: half each, content visually "
+deckle/cli/options.py:347:    card_cuts_parser = subparsers.add_parser("card-cuts", help="write a numbered card cut-order sheet")
+deckle/cli/options.py:366:        func=commands._cmd_impose,
+deckle/cli/options.py:395:        "--split", action="store_true",
+deckle/cli/options.py:454:        func=commands._cmd_export,
+deckle/cli/options.py:541:    dummy_parser = subparsers.add_parser(
+deckle/cli/options.py:542:        "dummy",
+deckle/cli/options.py:546:        dummy_parser, required=True, help_text="path to write the PDF",
+deckle/cli/options.py:548:    dummy_parser.add_argument(
+deckle/cli/options.py:552:    dummy_parser.add_argument(
+deckle/cli/options.py:559:    dummy_parser.set_defaults(
+deckle/cli/options.py:560:        func=commands._cmd_dummy, _subparser=dummy_parser,
+deckle/cli/options.py:564:        "calibration-sheet",
+deckle/cli/options.py:640:        func=commands._cmd_print,
+deckle/cli/values.py:238:    items = [item.strip() for item in value.split(",")]
+deckle/cli/values.py:276:    parts = value.split(",")
+deckle/cli/values.py:295:    not known until the paper is -- the same split ``--signatures`` makes
+deckle/cli/values.py:303:    parts = value.split(",")
+deckle/cli/values.py:463:    parts = value.split(",")
+deckle/cli/commands.py:16:and :mod:`deckle.core.dummy` are similarly heavy. Hoisting them would make
+deckle/cli/commands.py:174:        print("error: card-cuts works on card projects", file=sys.stderr)
+deckle/cli/commands.py:182:        print("error: card-cuts works on card projects", file=sys.stderr)
+deckle/cli/commands.py:717:def _cmd_export_cards(args, project):
+deckle/cli/commands.py:854:    """Why ``--signature``/``--split`` cannot be honoured, or ``None``.
+deckle/cli/commands.py:860:    if args.signature is None and not args.split:
+deckle/cli/commands.py:862:    if args.signature is not None and args.split:
+deckle/cli/commands.py:864:            "give either --signature or --split, not both: one writes a chosen "
+deckle/cli/commands.py:868:        chosen = "--signature" if args.signature is not None else "--split"
+deckle/cli/commands.py:878:def _split_paths(output: str, count: int) -> list[str]:
+deckle/cli/commands.py:879:    """The file for each signature under ``--split``.
+deckle/cli/commands.py:885:    from deckle.core.outputs import signature_split_paths
+deckle/cli/commands.py:887:    return signature_split_paths(output, count)
+deckle/cli/commands.py:890:def _export_split(plan, args, profile, back_offset, offset_source) -> int:
+deckle/cli/commands.py:903:    paths = _split_paths(args.output, len(plan.signatures))
+deckle/cli/commands.py:951:def _cmd_export(args: argparse.Namespace) -> int:
+deckle/cli/commands.py:956:    if card_project is not _NOT_CARD_PROJECT: return _cmd_export_cards(args, card_project)
+deckle/cli/commands.py:1027:    if args.split:
+deckle/cli/commands.py:1028:        return _export_split(plan, args, profile, back_offset, offset_source)
+deckle/cli/commands.py:1069:def _cmd_impose(args: argparse.Namespace) -> int:
+deckle/cli/commands.py:1236:            split_parity=args.parity is not None,
+deckle/cli/commands.py:1280:def _cmd_dummy(args: argparse.Namespace) -> int:
+deckle/cli/commands.py:1282:    from deckle.core.dummy import make_numbered_pdf
+deckle/cli/commands.py:1302:        log_exception("dummy_failed", exc, pages=args.pages)
+deckle/cli/commands.py:1752:    root, extension = os.path.splitext(output)
+deckle/cli/commands.py:1757:    root, extension = os.path.splitext(output)
+deckle/cli/commands.py:1762:def _cmd_print(args: argparse.Namespace) -> int:
+deckle/cli/report.py:9:The split that matters to a user is which stream a line goes to.
+deckle/cli/report.py:158:        "`deckle-cli calibration-sheet -o cal.pdf`, print it, and record "
+tests/test_license_audit.py:138:    return {line.strip().lower() for line in raw.splitlines() if line.strip()}
+tests/test_calibration_sheet.py:226:        "`deckle-cli calibration-sheet -o "
+tests/test_calibration_sheet.py:249:        ["calibration-sheet", "-o", str(tmp_path / "cal.pdf")]
+tests/test_calibration_sheet.py:263:        ["calibration-sheet", "-o", str(tmp_path / "cal.pdf"),
+tests/test_calibration_sheet.py:278:        ["calibration-sheet", "-o", str(tmp_path / "no-such-folder" / "cal.pdf")]
+tests/test_calibration_sheet.py:292:    args = parser.parse_args(["calibration-sheet", "-o", "x.pdf"])
+tests/test_calibration_sheet.py:363:        line for line in source.splitlines() if not line.lstrip().startswith("#")
+tests/test_page_entry_validation.py:12:document. Verified on the numbered dummy: an eight-page source with an
+tests/test_page_entry_validation.py:44:from deckle.core.dummy import make_numbered_pdf
+

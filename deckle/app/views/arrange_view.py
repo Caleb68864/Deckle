@@ -273,7 +273,9 @@ def parse_page_range(text: str, page_count: int) -> list[int]:
     indices: set[int] = set()
     for item in items:
         bounds = [part.strip() for part in item.split("-")]
-        if len(bounds) > 2 or any(not part.isdigit() for part in bounds):
+        if len(bounds) > 2 or any(
+            not (part.isascii() and part.isdigit()) for part in bounds
+        ):
             raise ValueError(
                 f"{item!r} is not a page number or an inclusive range "
                 "like 309-312"

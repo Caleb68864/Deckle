@@ -75,7 +75,7 @@ def test_05_cuts_book_project_rejected(tmp_path, capsys):
     source = tmp_path / "book.deckle"
     save_project(Project([], LayoutSettings((612, 792), 18, "left"), None, "book"), str(source))
     assert main(["card-cuts", str(source), "-o", str(tmp_path / "cuts.pdf")]) == 1
-    assert "card-apply works on card projects" in capsys.readouterr().err
+    assert "card-cuts works on card projects" in capsys.readouterr().err
 
 
 def test_06_cuts_card_too_big(tmp_path, capsys):

@@ -1,0 +1,182 @@
+OpenAI Codex v0.177.4
+--------
+workdir: /home/caleb/Projects/Deckle-wt-1214
+model: gpt-6-luna
+provider: openai
+approval: on-request
+sandbox: workspace-write [workdir, /tmp, $TMPDIR]
+reasoning effort: medium
+reasoning summaries: none
+session id: 01a275bc-c6bc-76a3-b3c0-44a1aa64740b
+--------
+user
+# Standing rules for every Luna spec run
+
+You implement exactly one spec (below the divider) in the Deckle repository, a git worktree at
+`/home/caleb/Projects/Deckle-wt-1214` (branch `harden/2026-12-14`). You run unattended: nobody can answer questions. When
+something is ambiguous, choose the smaller, safer reading, write the choice in your report, continue.
+
+Deckle is a Python Qt desktop app and CLI for bookbinding imposition and printing. CI also runs
+Python 3.11 and 3.12: write code that runs on 3.11. `deckle/core/` is Qt-free, `deckle/cli/` imports
+only core (never PySide6 or `deckle.app`).
+
+## Hard limits
+- Other agents work in this directory now, on specs that own other files. Edit and create only the
+  paths under "Allowed files", plus your report. Never edit or "fix" any other file. If another file
+  must change, describe it in your report under "Needs from others".
+- The main checkout `/home/caleb/Projects/Deckle` is read-only (uncommitted owner changes; its
+  `.venv` is shared). Never write there. Work only inside `/home/caleb/Projects/Deckle-wt-1214`.
+- Do not edit `docs/ROADMAP.md`, `docs/decisions.md`, `CHANGELOG.md`, `pyproject.toml`, `README.md`, `.github/`.
+- No network, no installs, no git commands that write. Never read .env or token files. Tests use `tmp_path`.
+- Never weaken, skip, xfail or delete an existing test. Fix your change instead.
+- Every fix needs a test that FAILS on the old code and passes on the new. Write the test first,
+  run it, see it fail, then fix.
+- No claims about output verified on paper or a printer.
+- Do not start work that belongs to another spec.
+
+## Defaults when the spec does not say
+- A bad input value is an error: `ValueError` from core (message names the value); CLI prints
+  `error: ...` on stderr, exit 1, and writes no output file.
+- Number-must-be-finite: reject NaN, inf, and bool.
+- Name numbered tests `test_NN_<short_name>`. Quote shell globs (zsh).
+
+## Running tests (it imports the worktree, not the main checkout)
+```
+cd /home/caleb/Projects/Deckle-wt-1214 && QT_QPA_PLATFORM=offscreen PYTHONPATH=/home/caleb/Projects/Deckle-wt-1214 PYTHONDONTWRITEBYTECODE=1 /home/caleb/Projects/Deckle/.venv/bin/python -m pytest <paths> -q --tb=short --no-header -p no:cacheprovider
+```
+Full suite: same with no paths (about 2,750 tests, ~7 minutes; run it once at the end). Known
+pre-existing failure: `tests/test_run_sh.py::test_it_actually_runs_the_cli` (no .venv in worktree).
+`from deckle.cli import main` returns the exit code; use `capsys`. Read PDFs with `pikepdf.open`.
+A tiny source PDF: `tests/fixtures/sample.pdf` (copy it into tmp_path).
+
+## Closing steps
+Write `project/specs-1214/reports/NN.md` with headings `## Result` (`complete` only if every
+acceptance line is true, else `partial`), `## Files`, `## Tests` (commands, summary lines),
+`## Decisions` ("Decided by agent (owner may revisit): ..."), `## Not verified` (say: nothing was
+checked on a printer). Final message: same, briefly.
+
+
+---
+
+Depends: none
+Locks: loader
+Verify: tests/test_tiff_no_dpi.py
+Requires: tests/test_tiff_no_dpi.py
+
+# 04 - A TIFF with no resolution unit is not placed at an invented 96 dpi
+
+## Allowed files
+Edit `deckle/core/loader.py` (only `_image_dpi` and its direct helper) only. Create `tests/test_tiff_no_dpi.py`;
+report `reports/04.md`.
+
+## Problem (reproduced)
+`_image_dpi` (~line 640) trusts Pillow's `info["dpi"]`. For a TIFF whose ResolutionUnit is "none" (`info["resolution_unit"] == 1`)
+Pillow reports `(1.0, 1.0)`; img2pdf then falls back to 96 dpi. A 300x400 RGB TIFF without dpi loads as 225x300pt,
+while the same PNG without dpi is fitted to 612x792pt (the intent of `_FALLBACK_PAGE_PT`; read that comment).
+Fix: return the "no dpi" result when `img.info.get("resolution_unit") == 1` or either dpi value is <= 1.
+NOTE: the main checkout has uncommitted owner edits to `loader.py`; edit only this worktree's copy, minimally.
+
+## Tests
+1. `test_01_tiff_without_dpi_fits_fallback_page`: single-frame 300x400 RGB TIFF saved with no dpi -> same page size as the
+same-size PNG without dpi.
+2. `test_02_multiframe_tiff_without_dpi`.
+3. `test_03_tiff_with_real_dpi_unchanged`: 300 dpi TIFF still gives its real size (300x400 px at 300 dpi = 72x96pt).
+4. `test_04_png_with_dpi_unchanged`.
+
+## Acceptance
+All pass; 01,02 fail on old code; full suite no new failures.
+
+codex
+I’ll inspect the loader and nearby tests, add the four regression cases first, confirm the old behavior fails, then make the smallest loader change and run the required suites.
+exec
+/usr/bin/zsh -lc 'rg -n "_image_dpi|FALLBACK_PAGE_PT|resolution_unit" deckle/core/loader.py tests' in /home/caleb/Projects/Deckle-wt-1214
+ succeeded in 441ms:
+deckle/core/loader.py:45:_FALLBACK_PAGE_PT = (612.0, 792.0)  # US Letter, matching Project defaults.
+deckle/core/loader.py:640:def _image_dpi(image_path: str) -> tuple[float, float] | None:
+deckle/core/loader.py:643:        resolution_unit = img.info.get("resolution_unit")
+deckle/core/loader.py:647:    if resolution_unit == 1 or x <= 1 or y <= 1:
+deckle/core/loader.py:652:def _image_dpi_or_raise(image_path: str) -> tuple[float, float] | None:
+deckle/core/loader.py:653:    """``_image_dpi``, but reporting an undecodable file as Deckle's own error.
+deckle/core/loader.py:660:        return _image_dpi(image_path)
+deckle/core/loader.py:712:            pagesize=_FALLBACK_PAGE_PT, fit=img2pdf.FitMode.into
+deckle/core/loader.py:784:    dpis = [_image_dpi_or_raise(p) for p in image_paths]
+
+exec
+/usr/bin/zsh -lc "sed -n '620,675p' deckle/core/loader.py && rg --files tests | rg 'tiff|image|loader' && git status --short" in /home/caleb/Projects/Deckle-wt-1214
+ succeeded in 337ms:
+        raise UnreadableSourceError(
+            dir_path,
+            f"cannot list {dir_path}: {exc.strerror or exc}. Check the "
+            "folder's permissions, or copy the images somewhere you can "
+            "read.",
+        ) from exc
+
+    for entry in entries:
+        if not entry.is_file():
+            continue
+        if Path(entry.path).suffix.lower() in IMAGE_EXTENSIONS:
+            images.append(entry.path)
+        else:
+            skipped.append(entry.name)
+
+    # Natural sort so img1, img2, img10 stay in numeric order rather than
+    # the lexicographic img1, img10, img2.
+    return natsort.natsorted(images), sorted(skipped)
+
+
+def _image_dpi(image_path: str) -> tuple[float, float] | None:
+    with Image.open(image_path) as img:
+        dpi = img.info.get("dpi")
+        resolution_unit = img.info.get("resolution_unit")
+    if not dpi:
+        return None
+    x, y = dpi
+    if resolution_unit == 1 or x <= 1 or y <= 1:
+        return None
+    return (float(x), float(y))
+
+
+def _image_dpi_or_raise(image_path: str) -> tuple[float, float] | None:
+    """``_image_dpi``, but reporting an undecodable file as Deckle's own error.
+
+    Pillow's ``UnidentifiedImageError`` names the file but not the remedy,
+    and a ``.png`` that is really a truncated download is exactly the input
+    a user cannot diagnose from the library's wording.
+    """
+    try:
+        return _image_dpi(image_path)
+    except Image.DecompressionBombError as exc:
+        # Not an OSError, so it used to escape as a traceback. It is not
+        # damage either: Pillow refuses to open anything over twice its
+        # pixel limit (about 179 million) in case it was built to exhaust
+        # memory, and a very large scan trips it honestly.
+        raise CorruptImageError(
+            image_path,
+            f"cannot read the image {image_path}: it is too large to open "
+            f"safely ({exc}). Scale it down, or scan at a lower resolution, "
+            "then import the folder again.",
+        ) from exc
+    except OSError as exc:
+        # Covers Pillow's UnidentifiedImageError (an OSError subclass) as
+        # well as genuine read failures.
+        raise CorruptImageError(
+tests/test_loader.py
+tests/test_readme_images.py
+tests/test_tiff_no_dpi.py
+tests/test_imageable_orientation.py
+tests/test_imageable_area_in_force.py
+ M deckle/app/views/arrange_view.py
+ M deckle/cli/commands.py
+ M deckle/cli/values.py
+ M deckle/core/loader.py
+ M deckle/core/printing.py
+ M deckle/core/profiles.py
+ M deckle/core/project_io.py
+ M deckle/core/schema.py
+?? project/specs-1214/logs/
+?? project/specs-1214/reports/
+?? tests/test_cli_overwrite_sources.py
+?? tests/test_nonfinite_and_bom.py
+?? tests/test_range_bounds_ascii_digits.py
+?? tests/test_tiff_no_dpi.py
+

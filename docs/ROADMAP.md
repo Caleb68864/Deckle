@@ -456,6 +456,26 @@ Branch `fix/bug-hunt-2026-11-21`, off `main` after F14 merged (PR #7). With ever
 
 ---
 
+## 5c. Hardening hunt, 2026-12-14
+
+Branch `harden/2026-12-14`. Every remaining row above needs paper, a printer or
+the owner, so a read-only hunt reproduced these. All open; fixes go through a
+Luna spec queue, each with a test that fails on the old code.
+
+**Checkpoint 2026-12-14, updated after the owner paused Codex (resume from here).** Worktree `/home/caleb/Projects/Deckle-wt-1214`, branch `harden/2026-12-14`, pushed, no PR. WIP commit `153a77c` holds the unaudited Luna edits from queue `project/specs-1214/` (stopped mid-run; no `state/*.done` files exist, the runner verified nothing). Spec state: 01 (BH19, BH21, BH22 part, BH25a; `commands.py`) mid-run, no report, its 8-test file passes; 02 (BH20, BH24), 03 (BH22, BH25b) and 04 (BH23) each wrote a report whose Result is `partial`, tests passing. Audit: not run. Full suite on the worktree: 3169 passed, 23 skipped, **1 failed**: `tests/test_card_cuts_cli.py::test_05_cuts_book_project_rejected` still expects the old "card-apply" wording that BH25a changes (the assertion needs updating to `card-cuts`). Do not merge until audited. Resume needs Codex, which the owner paused on 2026-12-14: `python3 /home/caleb/Projects/codex-luna/run_specs.py --repo /home/caleb/Projects/Deckle-wt-1214 --specs project/specs-1214 --jobs 4 --retry-failed`, then `--audit 5`, fix that one assertion (add `tests/test_card_cuts_cli.py` to spec 01 Allowed files), full suite, PR, mark BH19-BH25 done.
+
+| ID | Finding | Status |
+|---|---|---|
+| **BH19** | **`export`/`impose`/`print` on a `.deckle` can overwrite a source PDF the project references.** `cli/commands.py` `_cmd_export`, `_cmd_impose`, `_cmd_print` guard `-o` only against `args.source` (the `.deckle`); the GUI (`app/exporting.py`) checks every source. Measured: `export p.deckle -o a.pdf` rewrote `a.pdf` (sha changed) and said "wrote". Fix: check `-o`, each `--split` and `--pass` path against every non-blank page's source path with `output_path_problem`. | done 2026-12-21 |
+| **BH20** | **NaN/inf load from a `.deckle` or printer profile and `nan` is written into the PDF with exit 0.** `core/schema.py` `describes` float arm, `project_io._check_page_entry`, `PrinterProfile.load`. Fix: require `math.isfinite`; refuse as `ValueError`/`StoredValueError`. Test: NaN/inf/-inf over layout floats, page width/height, profile floats. | done 2026-12-21 |
+| **BH21** | **A project that imposes to zero sheets (no pages, or all skipped) exports a 0-page PDF, exit 0.** Fix: `export`/`impose`/`print` report an error and write nothing. | done 2026-12-21 |
+| **BH22** | **`--sheets 0-99999999999` / `--pages 1-99999999999` expand eagerly (`core/printing.py` `selection.extend(range(...))`) and die with `MemoryError`;** `dummy --pages` and `calibration-sheet --sheets` have no upper bound either. Fix: refuse a range wider than a cap with a normal `ValueError`. | done 2026-12-21 |
+| **BH23** | **A TIFF with no resolution unit is placed at an invented 96 dpi** (`core/loader.py` `_image_dpi`; Pillow reports `(1.0, 1.0)`). A no-dpi PNG fits 612x792pt, the TIFF gives 225x300pt. Fix: treat `resolution_unit == 1` or dpi <= 1 as no dpi. (Touches `loader.py`, which has uncommitted owner edits in the main checkout; expect a merge to reconcile.) | done 2026-12-21 |
+| **BH24** | **A `.deckle` with a UTF-8 BOM is refused as "not valid JSON".** `project_io.load_project` (and likely `PrinterProfile.load`) should read `utf-8-sig`. | done 2026-12-21 |
+| **BH25** | **Message defects.** `card-cuts` on a non-project says "card-apply works on card projects"; `str.isdigit()` accepts `²` in `--sheets`, `_parse_station_count`, `_parse_dpi`, giving "invalid literal for int()". Fix: name the right command; `isascii() and isdigit()`. | done 2026-12-21 |
+| **CI1** | **CI gaps:** suite runs on ubuntu only though Windows is first-class (`package-audit` skips PRs); no 3.13 leg; no lint/compile step; unpinned deps. Needs an owner call on matrix cost; not changed here. | open |
+| **ENV1** | `tests/test_run_sh.py::test_it_actually_runs_the_cli` fails in a fresh worktree with no `.venv` (run.sh picks a Python without pikepdf). Environmental, not a defect; noted so it is not chased. | noted |
+
 ## 6. A suggested order
 
 Not a commitment; a starting point for the conversation.
@@ -489,3 +509,5 @@ Runs since 2026-11-02 (`tests`): 4 failures, 0 cancelled.
 ### CI on draft PRs (2026-12-21)
 
 Decided by agent (owner may revisit): the `tests` workflow no longer runs on draft pull requests (`pull_request` types include `ready_for_review`; the `pytest` and `docs` jobs skip drafts). Open PRs as draft, run the suite locally, then mark ready to start CI once. Pushes to `main` are unchanged. Pinned by `tests/test_ci_workflow.py`.
+
+Decided by agent (owner may revisit): the concurrency group of the `pytest` and `docs` jobs keys on `github.ref` only for non-draft pull requests; draft runs use their run id, so a skipped draft run can never cancel the real `ready_for_review` run.

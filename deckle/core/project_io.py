@@ -23,6 +23,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import math
 import os
 import warnings
 import dataclasses
@@ -232,6 +233,13 @@ _PAGE_FIELD_TYPES = {
 }
 
 
+def _finite_number(value: Any) -> bool:
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
+
+
 def _check_page_entry(index: int, data: dict[str, Any]) -> None:
     """Reject a stored page entry that names no page, or names it wrongly.
 
@@ -277,7 +285,7 @@ def _check_page_entry(index: int, data: dict[str, Any]) -> None:
             "so this would have printed a different page rather than failing."
         )
     for name in ("width_pt", "height_pt"):
-        if data[name] <= 0:
+        if not _finite_number(data[name]) or data[name] <= 0:
             raise ValueError(
                 f"page {index}: {name!r} is {data[name]!r}, but a page must "
                 "have a positive size"
@@ -732,7 +740,7 @@ def load_project(
         would strand somebody who opened a project on a newer build and
         came back to an older one.
     """
-    with open(path, "r", encoding="utf-8") as f:
+    with open(path, "r", encoding="utf-8-sig") as f:
         payload = json.load(f)
 
     if not isinstance(payload, dict):

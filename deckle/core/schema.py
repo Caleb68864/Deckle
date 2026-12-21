@@ -41,6 +41,7 @@ from __future__ import annotations
 
 import types
 import typing
+import math
 from typing import Any
 
 __all__ = ["describes", "describe", "check_values", "StoredValueError"]
@@ -54,6 +55,13 @@ class StoredValueError(ValueError):
     reaches the user as a message rather than as a traceback without
     either of them growing a new ``except``.
     """
+
+
+def _finite(value: Any) -> bool:
+    try:
+        return math.isfinite(value)
+    except OverflowError:  # an integer too large for a float
+        return False
 
 
 def describes(value: Any, hint: Any) -> bool:
@@ -106,7 +114,11 @@ def describes(value: Any, hint: Any) -> bool:
     if hint is int:
         return isinstance(value, int) and not isinstance(value, bool)
     if hint is float:
-        return isinstance(value, (int, float)) and not isinstance(value, bool)
+        return (
+            isinstance(value, (int, float))
+            and not isinstance(value, bool)
+            and _finite(value)
+        )
     if hint is type(None):
         return value is None
     return isinstance(value, hint)
