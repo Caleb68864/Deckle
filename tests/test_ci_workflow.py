@@ -120,3 +120,18 @@ def test_the_release_gate_is_never_cancelled_in_progress():
         "run of it shows grey rather than red, so nobody finds out it did "
         "not run"
     )
+
+
+def test_pull_request_jobs_skip_drafts():
+    """CI does not run on draft PRs (owner request, 2026-12-21)."""
+    text = _read()
+    assert re.search(
+        r"^  pull_request:\n    types: \[opened, synchronize, reopened, ready_for_review\]$",
+        text,
+        re.M,
+    )
+    for name in ("pytest", "docs"):
+        assert (
+            "    if: github.event_name != 'pull_request' || "
+            "github.event.pull_request.draft == false"
+        ) in _job_block(text, name), name
