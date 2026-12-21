@@ -505,3 +505,7 @@ Runs since 2026-11-02 (`tests`): 4 failures, 0 cancelled.
 - (b/d) 11-02: real-window subprocess probes hit their 120 s timeout on a loaded runner (main after #1, and PR `fix/real-window-test-timeouts`); fixed in that PR by giving the probes their own recovery, not a bigger timeout.
 - (a) 11-02: atomic-write durability tests, fixed in the roadmap PR. (d) 11-09 `wip:` push, log not found (platform blip).
 - Workflow fix (PR `ci/concurrency-2026-12-14`): `concurrency` now cancels only superseded pull-request runs; a push to the default branch gets its own group (run id) and is never cancelled. 
+
+### CI on draft PRs (2026-12-21)
+
+Decided by agent (owner may revisit): the `tests` workflow no longer runs on draft pull requests (`pull_request` types include `ready_for_review`; the `pytest` and `docs` jobs skip drafts). Open PRs as draft, run the suite locally, then mark ready to start CI once. Pushes to `main` are unchanged. Pinned by `tests/test_ci_workflow.py`.
