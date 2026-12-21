@@ -832,6 +832,7 @@ def load_image_dir(path: str) -> list[SourcePage]:
                 sha256=sha256,
                 width_pt=width_pt,
                 height_pt=height_pt,
+                managed_import=True,
             )
             pages.append(SourcePage(ref=ref, rotate_deg=0, skipped=False))
 

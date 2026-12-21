@@ -543,3 +543,11 @@ enters the runtime closure.
 - `docs/plans/`, `docs/specs/` — design documents and phase specs.
 - `run.bat docs` builds the Sphinx API reference, with warnings as errors so a
   docstring that drifts from the code fails the build.
+
+### Moving projects made from images
+
+Saving a project made from image folders or card images creates a matching
+`<filename>.deckle.assets/` folder beside the `.deckle` file. Copy both together
+to move the project to another machine; the original images are not needed.
+Save As creates the new project's own asset folder. Imported PDFs remain
+external source files and must still be available at their referenced paths.
