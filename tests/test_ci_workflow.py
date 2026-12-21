@@ -83,7 +83,12 @@ def test_the_short_job_still_stops_queueing_behind_itself():
         "the pytest job has no concurrency group, so a burst of pushes "
         "queues a ~60s suite behind itself"
     )
-    assert re.search(r"^      cancel-in-progress: true$", block, re.M)
+    # Cancels only superseded pull-request runs; a push to main is never cancelled.
+    assert re.search(
+        r"^      cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \}\}$",
+        block,
+        re.M,
+    )
 
 
 def test_the_matrix_legs_do_not_cancel_each_other():
