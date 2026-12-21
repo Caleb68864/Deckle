@@ -12,7 +12,9 @@ name: tests
 on:
   push:
     branches: [main]
+  # CI does not run on draft PRs: mark a PR ready to start it once.
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
 permissions:
@@ -21,6 +23,7 @@ permissions:
 jobs:
   pytest:
     runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     timeout-minutes: 20
     # A push that supersedes an in-flight run cancels it. The suite is
     # ~60s; this is about not queueing behind yourself, not about cost.
@@ -120,6 +123,7 @@ jobs:
     # become the permanent answer.
     name: API reference (-W)
     runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     timeout-minutes: 10
     concurrency:
       group: docs-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
