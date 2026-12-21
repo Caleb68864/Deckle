@@ -40,7 +40,7 @@ jobs:
     # false` above exists precisely so all three report.
     concurrency:
       # Pushes to the default branch are never cancelled (own group per run id).
-      group: tests-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}-${{ matrix.python-version }}
+      group: tests-${{ github.event_name == 'pull_request' && github.event.pull_request.draft == false && github.ref || github.run_id }}-${{ matrix.python-version }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     strategy:
       # Every interpreter reports. A failure on one is a fact about that
@@ -126,7 +126,7 @@ jobs:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     timeout-minutes: 10
     concurrency:
-      group: docs-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+      group: docs-${{ github.event_name == 'pull_request' && github.event.pull_request.draft == false && github.ref || github.run_id }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
     steps:

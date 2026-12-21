@@ -906,7 +906,7 @@ def _export_split(plan, args, profile, back_offset, offset_source) -> int:
             return 1
         # Source paths come from the resolved project pages, not its .deckle wrapper.
         for page in getattr(args, "_resolved_pages", ()):
-            if not page.skipped and not is_blank_page(page) and report._report_output_problem(path, page.ref.path):
+            if not is_blank_page(page) and report._report_output_problem(path, page.ref.path):
                 return 1
     print_pass = None
     for path, signature in zip(paths, plan.signatures):
@@ -966,9 +966,10 @@ def _cmd_export(args: argparse.Namespace) -> int:
     if not plan.sheets and not getattr(args, "dry_run", False):
         print("error: nothing to print: every page is skipped or the project has no pages", file=sys.stderr)
         return 1
-    for page in pages:
-        if not page.skipped and not is_blank_page(page) and report._report_output_problem(args.output, page.ref.path):
-            return 1
+    if not args.split:
+        for page in pages:
+            if not is_blank_page(page) and report._report_output_problem(args.output, page.ref.path):
+                return 1
     report._emit_warnings(pages, plan)
 
     problem = _signature_request_problem(plan, args)
@@ -1096,7 +1097,7 @@ def _cmd_impose(args: argparse.Namespace) -> int:
         print("error: nothing to print: every page is skipped or the project has no pages", file=sys.stderr)
         return 1
     for page in pages:
-        if not page.skipped and not is_blank_page(page) and report._report_output_problem(args.output, page.ref.path):
+        if not is_blank_page(page) and report._report_output_problem(args.output, page.ref.path):
             return 1
     report._emit_warnings(pages, plan)
 
@@ -1807,7 +1808,7 @@ def _cmd_print(args: argparse.Namespace) -> int:
             if plan is None: return 1
             report._emit_warnings(pages, plan)
 
-        if not plan.sheets and not getattr(args, "dry_run", False):
+        if not plan.sheets and args.output is not None:
             print("error: nothing to print: every page is skipped or the project has no pages", file=sys.stderr)
             return 1
 
@@ -1835,7 +1836,7 @@ def _cmd_print(args: argparse.Namespace) -> int:
                 if any(report._report_output_problem(path, asset.ref.path) for asset in sources): return 1
                 if report._report_output_problem(path, args.source): return 1
                 for page in pages:
-                    if not page.skipped and not is_blank_page(page) and report._report_output_problem(path, page.ref.path):
+                    if not is_blank_page(page) and report._report_output_problem(path, page.ref.path):
                         return 1
             for print_pass, path in zip(passes, planned):
                 try:

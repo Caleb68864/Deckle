@@ -135,3 +135,13 @@ def test_pull_request_jobs_skip_drafts():
             "    if: github.event_name != 'pull_request' || "
             "github.event.pull_request.draft == false"
         ) in _job_block(text, name), name
+
+
+def test_draft_runs_cannot_cancel_a_real_run():
+    """A draft PR's run must sit in its own group (its run id), or it can
+    cancel the ready_for_review run and leave the PR with no tests run."""
+    text = _read()
+    for name in ("pytest", "docs"):
+        group = re.search(r"^      group: (.+)$", _job_block(text, name), re.M)
+        assert group is not None, name
+        assert "github.event.pull_request.draft == false && github.ref" in group.group(1), name

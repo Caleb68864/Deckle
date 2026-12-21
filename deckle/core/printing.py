@@ -269,6 +269,11 @@ def parse_index_selection(
                 f"(maximum {_MAX_INDEX_SELECTION_ENTRIES} entries)"
             )
         selection.extend(range(start - offset, end - offset + 1))
+        if len(selection) > _MAX_INDEX_SELECTION_ENTRIES:
+            raise ValueError(
+                f"invalid {noun} {value!r}: too many entries in total "
+                f"(maximum {_MAX_INDEX_SELECTION_ENTRIES})"
+            )
     return selection
 
 

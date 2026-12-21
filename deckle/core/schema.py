@@ -57,6 +57,13 @@ class StoredValueError(ValueError):
     """
 
 
+def _finite(value: Any) -> bool:
+    try:
+        return math.isfinite(value)
+    except OverflowError:  # an integer too large for a float
+        return False
+
+
 def describes(value: Any, hint: Any) -> bool:
     """Whether ``value``, as JSON decoded it, satisfies the annotation ``hint``.
 
@@ -110,7 +117,7 @@ def describes(value: Any, hint: Any) -> bool:
         return (
             isinstance(value, (int, float))
             and not isinstance(value, bool)
-            and math.isfinite(value)
+            and _finite(value)
         )
     if hint is type(None):
         return value is None
