@@ -123,7 +123,26 @@ def test_an_unknown_subcommand_fails():
     assert "unknown command" in result.stderr
 
 
+def _interpreter_run_sh_would_use() -> list[str]:
+    """Mirror run.sh's choice: ``.venv``, then ``venv``, then ``python3``."""
+    for name in (".venv", "venv"):
+        candidate = ROOT / name / "bin" / "python"
+        if os.access(candidate, os.X_OK):
+            return [str(candidate)]
+    return ["python3"]
+
+
 def test_it_actually_runs_the_cli():
+    # ENV1: in a fresh worktree there is no .venv, so run.sh falls back to the
+    # system python3, which may not have Deckle's dependencies. That is the
+    # machine, not run.sh. Skip only when the interpreter run.sh would pick
+    # cannot import them; with the dependencies present a failure is real.
+    probe = subprocess.run(
+        [*_interpreter_run_sh_would_use(), "-c", "import pikepdf, PySide6"],
+        capture_output=True, text=True,
+    )
+    if probe.returncode != 0:
+        pytest.skip("run.sh's interpreter lacks Deckle's dependencies (ENV1: no .venv)")
     result = subprocess.run([str(RUN_SH), "cli", "--version"], cwd=ROOT,
                             capture_output=True, text=True, timeout=60)
     assert result.returncode == 0

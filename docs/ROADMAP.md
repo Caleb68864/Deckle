@@ -474,7 +474,7 @@ Luna spec queue, each with a test that fails on the old code.
 | **BH24** | **A `.deckle` with a UTF-8 BOM is refused as "not valid JSON".** `project_io.load_project` (and likely `PrinterProfile.load`) should read `utf-8-sig`. | done 2026-12-21 |
 | **BH25** | **Message defects.** `card-cuts` on a non-project says "card-apply works on card projects"; `str.isdigit()` accepts `²` in `--sheets`, `_parse_station_count`, `_parse_dpi`, giving "invalid literal for int()". Fix: name the right command; `isascii() and isdigit()`. | done 2026-12-21 |
 | **CI1** | **CI gaps:** suite runs on ubuntu only though Windows is first-class (`package-audit` skips PRs); no 3.13 leg; no lint/compile step; unpinned deps. Needs an owner call on matrix cost; not changed here. | open |
-| **ENV1** | `tests/test_run_sh.py::test_it_actually_runs_the_cli` fails in a fresh worktree with no `.venv` (run.sh picks a Python without pikepdf). Environmental, not a defect; noted so it is not chased. | noted |
+| **ENV1** | `tests/test_run_sh.py::test_it_actually_runs_the_cli` fails in a fresh worktree with no `.venv` (run.sh picks a Python without pikepdf). Environmental, not a defect; noted so it is not chased. Fixed 2026-12-28: the test now skips (with the reason) when the interpreter run.sh would pick cannot import pikepdf and PySide6; with them present it still fails for real. | done |
 
 ## 6. A suggested order
 
