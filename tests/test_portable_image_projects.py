@@ -104,3 +104,40 @@ def test_card_images_travel_with_their_normalized_pdfs(tmp_path, monkeypatch):
     assert loaded.kind == "cards"
     assert Path(loaded.card_deck.assets[0].page.ref.path).is_file()
     assert loaded.card_deck.cards == deck.cards
+
+
+def test_resave_works_when_the_original_source_is_gone_but_the_asset_exists(tmp_path, monkeypatch):
+    project, _ = image_project(tmp_path, monkeypatch)
+    first_dir = tmp_path / "a"
+    first_dir.mkdir()
+    save_project(project, str(first_dir / "book.deckle"))
+    reopened = load_project(str(first_dir / "book.deckle"))
+    second_dir = tmp_path / "b"
+    second_dir.mkdir()
+    second = second_dir / "copy.deckle"
+    save_project(reopened, str(second))
+    shutil.rmtree(first_dir)
+    shutil.rmtree(tmp_path / "data")
+    # Ctrl+S after the original (and the import store) vanished must still work.
+    save_project(reopened, str(second))  # still points at the deleted /a assets
+    assert load_project(str(second)).pages[0].ref.sha256 == project.pages[0].ref.sha256
+
+
+def test_a_crafted_digest_cannot_escape_the_assets_folder(tmp_path, monkeypatch):
+    project, _ = image_project(tmp_path, monkeypatch)
+    ref = replace(project.pages[0].ref, sha256="../../escape", managed_import=True)
+    bad = Project(pages=[replace(project.pages[0], ref=ref)], layout=project.layout, printer=None)
+    with pytest.raises(OSError):
+        save_project(bad, str(tmp_path / "evil.deckle"))
+    assert not (tmp_path / "escape.pdf").exists()
+
+
+def test_print_fingerprint_survives_save_and_reopen(tmp_path, monkeypatch):
+    from deckle.core.plan_digest import plan_digest
+    from deckle.core.planning import impose_project
+
+    project, _ = image_project(tmp_path, monkeypatch)
+    before = plan_digest(impose_project(project))
+    save_project(project, str(tmp_path / "book.deckle"))
+    after = plan_digest(impose_project(load_project(str(tmp_path / "book.deckle"))))
+    assert after == before  # resuming a print run after reopening must still match

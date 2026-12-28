@@ -91,11 +91,20 @@ def output_page_key(page: OutputPage) -> str:
     :returns: its stable key.
     """
     ref = page.source_ref
+    if ref is None:
+        path_key = ""
+    elif _is_managed_image_source(ref):
+        # A normalized image PDF is content-addressed (sha256 is in the key)
+        # and moves between the import store and <project>.assets/ on save
+        # and reopen; keying on its path would break resuming a print run.
+        path_key = "managed-import"
+    else:
+        path_key = ref.path
     ref_key = (
         "none"
         if ref is None
         else (
-            f"path[{len(ref.path.encode('utf-8'))}]:{ref.path}"
+            f"path[{len(path_key.encode('utf-8'))}]:{path_key}"
             f":{ref.page_index}:{ref.sha256}:{ref.width_pt}:{ref.height_pt}"
         )
     )
@@ -145,3 +154,14 @@ def plan_digest(plan: SheetPlan) -> str:
             for mark in side.marks:
                 update_delimited(digest, "mark", mark_key(mark))
     return digest.hexdigest()
+
+
+def _is_managed_image_source(ref) -> bool:
+    """Whether ``ref`` is a generated image PDF (flagged, or in the import store)."""
+    if getattr(ref, "managed_import", False):
+        return True
+    if not ref.path:
+        return False
+    import os
+    from deckle.core.paths import data_dir
+    return os.path.dirname(os.path.realpath(ref.path)) == os.path.realpath(data_dir("imported"))

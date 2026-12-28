@@ -548,6 +548,10 @@ def _card_deck_from_dict(data: Any, project_dir: str | None = None) -> CardDeck:
     return result
 
 
+def _is_hex_digest(text: str) -> bool:
+    return len(text) == 64 and all(c in "0123456789abcdef" for c in text)
+
+
 def _copy_managed_imports(payload: dict[str, Any], path: str) -> None:
     """Keep normalized image PDFs with the project; serialize relative references.
 
@@ -570,16 +574,20 @@ def _copy_managed_imports(payload: dict[str, Any], path: str) -> None:
         source, expected = page["path"], page["sha256"]
         key = (source, expected)
         if key not in copied:
-            # Use the bytes' real digest as the filename, never untrusted JSON text.
-            actual = _sha256_file(source)
-            if actual != expected:
-                raise OSError(f"Imported source changed since import: {source}")
+            # The filename is the expected digest, never untrusted JSON text;
+            # it is only used after the bytes are verified to match it.
+            actual = expected
+            if not _is_hex_digest(actual):
+                raise OSError(f"Invalid asset digest: {actual!r}")
             target = os.path.join(asset_dir, actual + ".pdf")
-            os.makedirs(asset_dir, exist_ok=True)
             if os.path.exists(target):
+                # Already beside the project: the original need not exist.
                 if _sha256_file(target) != expected:
                     raise OSError(f"Project asset has changed; not overwriting it: {target}")
             else:
+                if _sha256_file(source) != expected:
+                    raise OSError(f"Imported source changed since import: {source}")
+                os.makedirs(asset_dir, exist_ok=True)
                 with atomic_output(target) as temporary:
                     shutil.copyfile(source, temporary)
                     if _sha256_file(temporary) != expected:

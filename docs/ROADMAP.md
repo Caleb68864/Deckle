@@ -534,3 +534,7 @@ refusal, legacy imports/local autosave, and card-image portability.
 ### 2026-11-22 owner review — physical printer check prepared
 
 Letter portrait/landscape calibration targets and an eight-page folio dummy were generated through the CLI. Page counts and dimensions checked; 142 calibration, registration and dummy tests passed with Qt offscreen. The local print kit is at `../owner-review-artifacts/deckle/`. Actual printing, measured offset signs, stack reload and folding remain pending; this does not close the hardware gates.
+
+### 2026-12-28 review of the portable-image change
+
+Fixed: print-run fingerprint now ignores the path of managed image PDFs (content-addressed), so resuming after save and reopen works; re-save no longer needs the original source when the project asset already exists; the asset digest is validated as hex before it names a file. Open (low, not fixed): every save re-hashes image PDFs on the GUI thread; `managed_import` is trusted from the file (only copies, never writes outside the assets folder); the AppState autosave `copy_imports=False` call has no direct test.
