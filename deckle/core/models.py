@@ -55,7 +55,9 @@ class SourceRef:
         by whoever opens one next, from whatever directory they happen to
         be in, so a relative path is a project that only opens from the
         folder it was made in. ``deckle.core.loader`` is the one place that
-        absolutises it. Empty for a blank inserted in the arrange view --
+        absolutises it. Managed image imports are serialized relative to the
+        saved project, then resolved back to absolute paths when opened.
+        Empty for a blank inserted in the arrange view --
         see ``deckle.app.state.BLANK_SOURCE_PATH`` -- which must stay
         empty, because ``os.path.abspath("")`` is the current working
         directory and :func:`is_blank_page` tests for ``""``. Projects
@@ -68,6 +70,7 @@ class SourceRef:
         source moved" apart from "the source changed underneath us".
     :ivar width_pt: the page's upright width in PDF points.
     :ivar height_pt: the page's upright height in PDF points.
+    :ivar managed_import: a generated image PDF that travels with user-saved projects.
     """
 
     path: str
@@ -75,6 +78,8 @@ class SourceRef:
     sha256: str
     width_pt: float
     height_pt: float
+    # Normalized image PDFs are copied beside user-saved projects for portability.
+    managed_import: bool = False
 
 
 BLANK_SOURCE_PATH = ""

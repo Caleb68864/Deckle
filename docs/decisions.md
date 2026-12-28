@@ -1509,3 +1509,19 @@ One sentence: *"the spec tree is a dated record — banner it and check the path
 - Standing choice: rotation is a width/height swap plus a 90 degree face turn. Reverse by: change the rotation transformation and its tests.
 - Standing choice: cut order is all horizontal cuts then all vertical cuts. Reverse by: change the shared numbering order in the cut planner and documentation.
 
+
+
+
+## 2026-11-22 — Owner: keep normalized image sources beside saved projects
+
+- B26: user saves and Save As copy converted image PDFs into
+  `<project filename>.assets/`, reference them relatively, and deduplicate by
+  SHA-256. Covers both book image folders and image-based trading cards.
+- Original PDFs remain referenced; only generated image imports are managed.
+  Source image paths in card metadata are descriptive, not needed to reopen.
+- Existing asset bytes are checked, not overwritten on mismatch; copy failures
+  leave the previous project intact. Local autosaves do not duplicate assets.
+- Optional `managed_import` page metadata defaults false for old files; refs
+  from the existing durable import store are recognized when next saved.
+- Validation: 251 relevant checks passed with Qt offscreen, including the five
+  new image-project portability cases.

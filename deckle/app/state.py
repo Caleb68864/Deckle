@@ -772,7 +772,7 @@ class AppState:
             # holding the state lock across disk I/O blocks every mutation
             # for the length of a write.
             os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-            save_project(self._project, path)
+            save_project(self._project, path, copy_imports=False)
             if self.project_path is None:
                 evict_oldest_files(
                     data_dir(UNSAVED_AUTOSAVE_DIR),

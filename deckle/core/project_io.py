@@ -25,6 +25,7 @@ import io
 import json
 import math
 import os
+import shutil
 import warnings
 import dataclasses
 from dataclasses import asdict
@@ -35,7 +36,7 @@ from deckle.core.models import (
     CardAsset, CardDeck, CardEntry, CardFace, CardSettings,
 )
 from deckle.core.cards import project_source_pages, validate_card_deck
-from deckle.core.paths import write_text_atomic
+from deckle.core.paths import write_text_atomic, atomic_output, data_dir
 from deckle.core.schema import check_values, describe, describes
 
 FORMAT_VERSION = 2
@@ -211,7 +212,7 @@ def _sha256_file(path: str) -> str:
 
 def _page_to_dict(page: SourcePage) -> dict[str, Any]:
     ref = page.ref
-    return {
+    result = {
         "path": ref.path,
         "page_index": ref.page_index,
         "sha256": ref.sha256,
@@ -220,6 +221,10 @@ def _page_to_dict(page: SourcePage) -> dict[str, Any]:
         "rotate_deg": page.rotate_deg,
         "skipped": page.skipped,
     }
+    # Also recognize imports in older projects that predate the explicit marker.
+    if ref.managed_import or os.path.dirname(os.path.realpath(ref.path)) == os.path.realpath(data_dir("imported")):
+        result["managed_import"] = True
+    return result
 
 
 _PAGE_FIELD_TYPES = {
@@ -277,6 +282,9 @@ def _check_page_entry(index: int, data: dict[str, Any]) -> None:
                 f"{name!r} must be {describe(expected)}"
             )
 
+    if "managed_import" in data and type(data["managed_import"]) is not bool:
+        raise ValueError(f"page {index}: 'managed_import' must be true or false")
+
     is_blank = data["path"] == BLANK_SOURCE_PATH
     if data["page_index"] < 0 and not (is_blank and data["page_index"] == -1):
         raise ValueError(
@@ -299,13 +307,17 @@ def _check_page_entry(index: int, data: dict[str, Any]) -> None:
         )
 
 
-def _page_from_dict(data: dict[str, Any]) -> SourcePage:
+def _page_from_dict(data: dict[str, Any], project_dir: str | None = None) -> SourcePage:
+    source_path = data["path"]
+    if data.get("managed_import", False) and project_dir and not os.path.isabs(source_path):
+        source_path = os.path.abspath(os.path.join(project_dir, source_path))
     ref = SourceRef(
-        path=data["path"],
+        path=source_path,
         page_index=data["page_index"],
         sha256=data["sha256"],
         width_pt=data["width_pt"],
         height_pt=data["height_pt"],
+        managed_import=data.get("managed_import", False),
     )
     return SourcePage(
         ref=ref,
@@ -482,7 +494,7 @@ def _card_deck_to_dict(deck: CardDeck) -> dict[str, Any]:
     }
 
 
-def _card_deck_from_dict(data: Any) -> CardDeck:
+def _card_deck_from_dict(data: Any, project_dir: str | None = None) -> CardDeck:
     if not isinstance(data, dict):
         raise ValueError("'card_deck' must be an object")
     allowed = {"assets", "cards", "settings", "back_mode", "shared_back"}
@@ -514,7 +526,7 @@ def _card_deck_from_dict(data: Any) -> CardDeck:
         missing = set(_PAGE_FIELD_TYPES) - set(page_data)
         if missing: raise KeyError(f"card asset {i} page: {', '.join(sorted(missing))}")
         _check_page_entry(i, page_data)
-        assets.append(CardAsset(value["id"], value["label"], value["original_path"], value["original_sha256"], _page_from_dict(page_data)))
+        assets.append(CardAsset(value["id"], value["label"], value["original_path"], value["original_sha256"], _page_from_dict(page_data, project_dir)))
     cards = []
     for i, value in enumerate(raw_cards):
         if not isinstance(value, dict): raise ValueError(f"card entry {i} must be an object")
@@ -536,11 +548,60 @@ def _card_deck_from_dict(data: Any) -> CardDeck:
     return result
 
 
-def save_project(project: Project, path: str) -> None:
+def _is_hex_digest(text: str) -> bool:
+    return len(text) == 64 and all(c in "0123456789abcdef" for c in text)
+
+
+def _copy_managed_imports(payload: dict[str, Any], path: str) -> None:
+    """Keep normalized image PDFs with the project; serialize relative references.
+
+    Copy and verify each distinct source before the atomic project write. Existing
+    assets with different bytes are never overwritten; a failed copy leaves the old
+    project intact. Runtime references remain absolute and unchanged.
+    """
+    project_dir = os.path.dirname(os.path.abspath(path))
+    if not os.path.isdir(project_dir):
+        raise FileNotFoundError(f"Project directory does not exist: {project_dir}")
+    asset_name = os.path.basename(path) + ".assets"
+    asset_dir = os.path.join(project_dir, asset_name)
+    pages = list(payload["pages"])
+    if "card_deck" in payload:
+        pages.extend(asset["page"] for asset in payload["card_deck"]["assets"])
+    copied: dict[tuple[str, str], str] = {}
+    for page in pages:
+        if not page.get("managed_import") or not page["path"]:
+            continue
+        source, expected = page["path"], page["sha256"]
+        key = (source, expected)
+        if key not in copied:
+            # The filename is the expected digest, never untrusted JSON text;
+            # it is only used after the bytes are verified to match it.
+            actual = expected
+            if not _is_hex_digest(actual):
+                raise OSError(f"Invalid asset digest: {actual!r}")
+            target = os.path.join(asset_dir, actual + ".pdf")
+            if os.path.exists(target):
+                # Already beside the project: the original need not exist.
+                if _sha256_file(target) != expected:
+                    raise OSError(f"Project asset has changed; not overwriting it: {target}")
+            else:
+                if _sha256_file(source) != expected:
+                    raise OSError(f"Imported source changed since import: {source}")
+                os.makedirs(asset_dir, exist_ok=True)
+                with atomic_output(target) as temporary:
+                    shutil.copyfile(source, temporary)
+                    if _sha256_file(temporary) != expected:
+                        raise OSError(f"Imported source changed while copying: {source}")
+            copied[key] = asset_name + "/" + actual + ".pdf"
+        page["path"] = copied[key]
+
+
+def save_project(project: Project, path: str, *, copy_imports: bool = True) -> None:
     """Write ``project`` to ``path`` as a ``.deckle`` JSON file.
 
     Only references (path/page_index/sha256) and per-page overrides are
-    written -- never page content.
+    written into JSON -- never page content. Managed image PDFs are copied
+    into a sibling assets folder before the atomic project write.
 
     The write is atomic (see :func:`deckle.core.paths.write_text_atomic`):
     a save that fails partway leaves the previous file intact. That matters
@@ -552,6 +613,8 @@ def save_project(project: Project, path: str) -> None:
 
     :param project: the project to serialize.
     :param path: the ``.deckle`` file to write.
+    :param copy_imports: copy normalized image PDFs into ``<filename>.assets``
+        using project-relative references. False only for local autosave recovery.
     :returns: nothing.
     :raises OSError: the path cannot be written (missing directory,
         read-only file, absent drive). Not caught here: the caller owns the
@@ -573,6 +636,8 @@ def save_project(project: Project, path: str) -> None:
     if project.kind == "cards":
         payload["kind"] = "cards"
         payload["card_deck"] = _card_deck_to_dict(project.card_deck)
+    if copy_imports:
+        _copy_managed_imports(payload, path)
     buffer = io.StringIO()
     json.dump(payload, buffer, indent=2)
     write_text_atomic(path, buffer.getvalue())
@@ -786,10 +851,11 @@ def load_project(
             "settings, so this is not a Deckle project"
         )
 
-    pages = [_page_from_dict(p) for p in stored_pages]
+    project_dir = os.path.dirname(os.path.realpath(path))
+    pages = [_page_from_dict(p, project_dir) for p in stored_pages]
     if kind == "cards" and pages:
         raise ValueError("card projects cannot contain book pages")
-    card_deck = _card_deck_from_dict(payload.get("card_deck")) if kind == "cards" else None
+    card_deck = _card_deck_from_dict(payload.get("card_deck"), project_dir) if kind == "cards" else None
     if kind == "cards" and "card_deck" not in payload:
         raise KeyError("card_deck")
     project_dir = os.path.dirname(os.path.realpath(path))
