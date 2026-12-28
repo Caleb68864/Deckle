@@ -118,3 +118,32 @@ def test_11_huge_integer_page_size_refused(tmp_path):
     proj.write_text(json.dumps(data).replace('"' + "9" * 400 + '"', "9" * 400), encoding="utf-8")
     with pytest.raises(ValueError):
         load_project(str(proj))
+
+
+# -- `print -o` (the headless duplex command) got the same two guards in #16 --
+
+
+def test_12_print_refuses_a_pass_file_that_is_a_source_pdf(tmp_path):
+    src = tmp_path / "job.front.pdf"
+    shutil.copyfile("tests/fixtures/sample.pdf", src)
+    before = src.read_bytes()
+    pages = load_pdf(str(src))
+    proj = tmp_path / "book.deckle"
+    save_project(Project(pages, LayoutSettings(paper=(612, 792), gutter_pt=0, binding_edge="left"), printer="generic"), str(proj))
+    assert main(["print", str(proj), "--profile", "generic_face_up_in_order", "-o", str(tmp_path / "job.pdf")]) == 1
+    assert src.read_bytes() == before
+
+
+def test_13_print_with_nothing_to_print_writes_no_files(tmp_path):
+    src = tmp_path / "source.pdf"
+    shutil.copyfile("tests/fixtures/sample.pdf", src)
+    pages = [SourcePage(p.ref, p.rotate_deg, True) for p in load_pdf(str(src))]
+    proj = tmp_path / "skip.deckle"
+    save_project(Project(pages, LayoutSettings(paper=(612, 792), gutter_pt=0, binding_edge="left"), printer="generic"), str(proj))
+    assert main(["print", str(proj), "--profile", "generic_face_up_in_order", "-o", str(tmp_path / "job.pdf")]) == 1
+    assert not list(tmp_path.glob("job.*"))
+
+
+def test_14_print_without_output_stays_a_plan(book, capsys):
+    proj, _, _ = book
+    assert main(["print", str(proj), "--profile", "generic_face_up_in_order"]) == 0  # plan only: never reaches a printer

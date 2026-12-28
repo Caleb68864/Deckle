@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import re
 
+from deckle.core.marks import MAX_SEWING_STATIONS
 from deckle.core.printing import SHEET_SELECTION_EXAMPLE, parse_index_selection
 from deckle.core.paper import (  # noqa: F401 -- the bounds are re-exported
     A4_PT,
@@ -217,6 +218,11 @@ def _parse_station_count(value: str) -> int:
         raise argparse.ArgumentTypeError(
             f"invalid sewing stations {value!r}: expected a whole number of "
             "stations, 0 for none"
+        )
+    if int(text) > MAX_SEWING_STATIONS:
+        raise argparse.ArgumentTypeError(
+            f"invalid sewing stations {value!r}: at most "
+            f"{MAX_SEWING_STATIONS} stations are supported"
         )
     return int(text)
 

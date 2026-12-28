@@ -29,6 +29,11 @@ ORDER_BAR_PT = 24.0
 """Height of a signature order bar, measured along the spine (y-axis)."""
 
 
+MAX_SEWING_STATIONS = 100
+"""The most evenly spaced stations accepted. A stored or typed ``10**8`` used
+to build a hundred million marks per signature and hang the export."""
+
+
 def sewing_stations(
     sheet_h: float,
     fold_x: float,
@@ -85,6 +90,12 @@ def sewing_stations(
 
     if count <= 0:
         return ()
+
+    if count > MAX_SEWING_STATIONS:
+        raise ValueError(
+            f"{count} sewing stations is too many: at most "
+            f"{MAX_SEWING_STATIONS} evenly spaced stations are supported"
+        )
 
     if count == 1:
         y = sheet_h / 2.0

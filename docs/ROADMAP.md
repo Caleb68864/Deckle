@@ -538,3 +538,16 @@ Letter portrait/landscape calibration targets and an eight-page folio dummy were
 ### 2026-12-28 review of the portable-image change
 
 Fixed: print-run fingerprint now ignores the path of managed image PDFs (content-addressed), so resuming after save and reopen works; re-save no longer needs the original source when the project asset already exists; the asset digest is validated as hex before it names a file. Open (low, not fixed): every save re-hashes image PDFs on the GUI thread; `managed_import` is trusted from the file (only copies, never writes outside the assets folder); the AppState autosave `copy_imports=False` call has no direct test.
+
+### 2026-12-28 round two
+
+Fixed (each with a test that fails on the old code, `tests/test_portable_image_projects.py`, `tests/test_cli_overwrite_sources.py`, `tests/test_range_bounds_ascii_digits.py`):
+- Saves no longer re-hash unchanged image PDFs: digests are remembered by real path, size and mtime (a changed asset is still caught; the copy is re-verified).
+- Card images are flagged `managed_import` at import, so they travel even if the data directory differs when saved.
+- `managed_import` is now validated against where the file sits: a relative path must be `<folder>.assets/<sha256>.pdf` (else the load is refused), and an absolute path outside the import store or an assets folder drops the flag, so an arbitrary file is never copied into the assets folder.
+- The AppState autosave `copy_imports=False` path has a direct test.
+- `print -o`: tests for the source-overwrite and nothing-to-print guards added in #16 (they passed without the fix before).
+- New defect found and fixed: `--sewing-stations 100000000` (or the same value in a `.deckle`) hung the export for over a minute; capped at 100 (`marks.MAX_SEWING_STATIONS`), refused with a message.
+- Second-reviewer fixes: digest cache key now includes ctime, inode and device (a same-size, same-mtime rewrite was missed); relative managed paths with a backslash or drive prefix are refused. The sewing-station cap means a stored project with more than 100 stations now fails to impose with a message (it used to hang).
+- Checked, no defect: field-by-field fuzz of `.deckle` load and of layout values through imposition raised nothing but ValueError/KeyError/OSError.
+

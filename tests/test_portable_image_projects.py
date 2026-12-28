@@ -141,3 +141,123 @@ def test_print_fingerprint_survives_save_and_reopen(tmp_path, monkeypatch):
     save_project(project, str(tmp_path / "book.deckle"))
     after = plan_digest(impose_project(load_project(str(tmp_path / "book.deckle"))))
     assert after == before  # resuming a print run after reopening must still match
+
+
+def test_card_images_still_travel_when_the_data_dir_changes_before_save(tmp_path, monkeypatch):
+    from deckle.core.card_import import import_card_images
+    from deckle.core.models import CardDeck, CardEntry, CardFace, CardSettings
+
+    _, images = image_project(tmp_path, monkeypatch)
+    assets = import_card_images([str(images / "1.png")]).assets
+    deck = CardDeck(assets, (CardEntry("card", CardFace(assets[0].id), None, 1, False),), CardSettings(), "individual", None)
+    project = Project([], LayoutSettings((612, 792), 0, "left"), None, "cards", deck)
+    # The store the PDFs were imported into is no longer the one data_dir() names.
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "other-data"))
+    folder = tmp_path / "saved"
+    folder.mkdir()
+    save_project(project, str(folder / "cards.deckle"))
+    saved = json.loads((folder / "cards.deckle").read_text())
+    stored = saved["card_deck"]["assets"][0]["page"]
+    assert not Path(stored["path"]).is_absolute()
+    assert list((folder / "cards.deckle.assets").glob("*.pdf"))
+
+
+def test_repeat_saves_do_not_rehash_unchanged_files(tmp_path, monkeypatch):
+    from deckle.core import project_io
+
+    project, _ = image_project(tmp_path, monkeypatch)
+    path = tmp_path / "book.deckle"
+    save_project(project, str(path))
+    save_project(project, str(path))  # warm the cache
+    reads = []
+    real = project_io._sha256_file
+    monkeypatch.setattr(project_io, "_sha256_file", lambda p: reads.append(p) or real(p))
+    for _ in range(3):
+        save_project(project, str(path))
+    assert reads == []  # both source and asset digests were remembered
+
+
+def test_changed_asset_bytes_are_still_noticed_despite_the_hash_cache(tmp_path, monkeypatch):
+    project, _ = image_project(tmp_path, monkeypatch)
+    path = tmp_path / "book.deckle"
+    save_project(project, str(path))
+    asset = next((tmp_path / "book.deckle.assets").glob("*.pdf"))
+    save_project(project, str(path))
+    asset.write_bytes(asset.read_bytes() + b"\n%tampered")
+    with pytest.raises(OSError):
+        save_project(project, str(path))
+
+
+def test_autosave_through_appstate_does_not_copy_assets(tmp_path, monkeypatch):
+    from deckle.app.state import AppState, toggle_skip
+
+    class Immediate:
+        def __init__(self, interval, function, args=None, kwargs=None):
+            self.function, self.args, self.kwargs = function, args or [], kwargs or {}
+            self.daemon = False
+        def start(self):
+            self.function(*self.args, **self.kwargs)
+        def cancel(self):
+            pass
+
+    project, _ = image_project(tmp_path, monkeypatch)
+    state = AppState(project, timer_factory=Immediate)
+    state.mutate(lambda p: toggle_skip(p, 0))
+    autosave = Path(state.autosave_path)
+    assert autosave.exists()
+    assert not list(autosave.parent.glob("*.assets"))
+    assert Path(json.loads(autosave.read_text())["pages"][0]["path"]).is_absolute()
+
+
+def _saved_book(tmp_path, monkeypatch):
+    project, _ = image_project(tmp_path, monkeypatch)
+    path = tmp_path / "book.deckle"
+    save_project(project, str(path))
+    return path, json.loads(path.read_text())
+
+
+@pytest.mark.parametrize("bad", ["../other.pdf", "somewhere/x.pdf", "book.deckle.assets/../x.pdf", "x.assets/notthedigest.pdf", "..\\..\\x.assets/{sha}.pdf", "D:x.assets/{sha}.pdf"])
+def test_a_managed_flag_on_a_path_outside_the_assets_folder_is_refused(tmp_path, monkeypatch, bad):
+    path, data = _saved_book(tmp_path, monkeypatch)
+    data["pages"][0]["path"] = bad.replace("{sha}", data["pages"][0]["sha256"])
+    path.write_text(json.dumps(data))
+    with pytest.raises(ValueError):
+        load_project(str(path), check_sources=False)
+
+
+def test_a_managed_flag_on_an_arbitrary_file_is_not_copied_on_save(tmp_path, monkeypatch):
+    path, data = _saved_book(tmp_path, monkeypatch)
+    secret = tmp_path / "private.pdf"
+    asset = next((tmp_path / "book.deckle.assets").glob("*.pdf"))
+    secret.write_bytes(asset.read_bytes())
+    data["pages"][0]["path"] = str(secret)
+    path.write_text(json.dumps(data))
+    loaded = load_project(str(path))
+    assert loaded.pages[0].ref.managed_import is False
+    out = tmp_path / "out.deckle"
+    save_project(loaded, str(out))
+    assert not (tmp_path / "out.deckle.assets").exists()
+    assert json.loads(out.read_text())["pages"][0]["path"] == str(secret)
+
+
+def test_a_renamed_project_file_still_finds_its_assets_folder(tmp_path, monkeypatch):
+    path, _ = _saved_book(tmp_path, monkeypatch)
+    path.rename(tmp_path / "renamed.deckle")
+    loaded = load_project(str(tmp_path / "renamed.deckle"))
+    assert Path(loaded.pages[0].ref.path).is_file()
+
+
+def test_same_size_same_mtime_rewrite_of_an_asset_is_still_noticed(tmp_path, monkeypatch):
+    import os
+    project, _ = image_project(tmp_path, monkeypatch)
+    path = tmp_path / "book.deckle"
+    save_project(project, str(path))
+    asset = next((tmp_path / "book.deckle.assets").glob("*.pdf"))
+    save_project(project, str(path))  # caches the asset's digest
+    stat = asset.stat()
+    data = bytearray(asset.read_bytes())
+    data[-1] ^= 0xFF
+    asset.write_bytes(bytes(data))
+    os.utime(asset, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+    with pytest.raises(OSError):
+        save_project(project, str(path))
