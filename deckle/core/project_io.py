@@ -210,6 +210,50 @@ def _sha256_file(path: str) -> str:
     return digest.hexdigest()
 
 
+_HEX = frozenset("0123456789abcdef")
+
+_hash_cache: dict[tuple[str, int, int], str] = {}
+
+
+def _sha256_file_cached(path: str) -> str:
+    """:func:`_sha256_file`, remembered by (real path, size, mtime).
+
+    A save used to read every image PDF end to end on the GUI thread, twice.
+    Only used where a stale answer is harmless: the bytes are re-verified
+    after any copy, and a changed file changes its size or mtime.
+    """
+    real = os.path.realpath(path)
+    info = os.stat(real)
+    key = (real, info.st_size, info.st_mtime_ns)
+    cached = _hash_cache.get(key)
+    if cached is None:
+        cached = _sha256_file(real)
+        if len(_hash_cache) > 512:
+            _hash_cache.clear()
+        _hash_cache[key] = cached
+    return cached
+
+
+def _is_managed_location(path: str, sha256: str) -> bool:
+    """Whether ``path`` is a file Deckle itself put in a managed place.
+
+    That is the machine-local import store, or ``<project>.assets/<sha256>.pdf``.
+    The ``managed_import`` flag in a file is a claim, not proof: only a file
+    actually sitting in one of these places is treated as managed.
+    """
+    if not path:
+        return False
+    real = os.path.realpath(path)
+    folder = os.path.dirname(real)
+    if folder == os.path.realpath(data_dir("imported")):
+        return True
+    return (
+        len(sha256) == 64 and set(sha256) <= _HEX
+        and os.path.basename(real) == sha256 + ".pdf"
+        and os.path.basename(folder).endswith(".assets")
+    )
+
+
 def _page_to_dict(page: SourcePage) -> dict[str, Any]:
     ref = page.ref
     result = {
@@ -222,7 +266,9 @@ def _page_to_dict(page: SourcePage) -> dict[str, Any]:
         "skipped": page.skipped,
     }
     # Also recognize imports in older projects that predate the explicit marker.
-    if ref.managed_import or os.path.dirname(os.path.realpath(ref.path)) == os.path.realpath(data_dir("imported")):
+    # In memory the flag is trustworthy: it is set by the importers, or was
+    # validated when the project was loaded (see _page_from_dict).
+    if ref.managed_import or _is_managed_location(ref.path, ref.sha256):
         result["managed_import"] = True
     return result
 
@@ -307,17 +353,42 @@ def _check_page_entry(index: int, data: dict[str, Any]) -> None:
         )
 
 
-def _page_from_dict(data: dict[str, Any], project_dir: str | None = None) -> SourcePage:
+def _page_from_dict(
+    data: dict[str, Any],
+    project_dir: str | None = None,
+) -> SourcePage:
     source_path = data["path"]
-    if data.get("managed_import", False) and project_dir and not os.path.isabs(source_path):
+    managed = bool(data.get("managed_import", False))
+    if managed and not os.path.isabs(source_path):
+        # A relative managed path is only ever written as
+        # "<folder>.assets/<sha256>.pdf" (one folder deep, named by the file's
+        # own digest); anything else is not ours. The folder name is not tied
+        # to the project's file name, so renaming a project and its assets
+        # folder together keeps working.
+        parts = source_path.split("/")
+        if (
+            project_dir is None
+            or len(parts) != 2
+            or not parts[0].endswith(".assets")
+            or parts[0] in (".assets",)
+            or len(data["sha256"]) != 64
+            or not set(data["sha256"]) <= _HEX
+            or parts[1] != data["sha256"] + ".pdf"
+        ):
+            raise ValueError(
+                f"managed_import path {source_path!r} is not an assets-folder "
+                "path, so the file is damaged or was not written by Deckle"
+            )
         source_path = os.path.abspath(os.path.join(project_dir, source_path))
+    elif managed and not _is_managed_location(source_path, data["sha256"]):
+        managed = False  # an absolute path outside any managed place: a plain source
     ref = SourceRef(
         path=source_path,
         page_index=data["page_index"],
         sha256=data["sha256"],
         width_pt=data["width_pt"],
         height_pt=data["height_pt"],
-        managed_import=data.get("managed_import", False),
+        managed_import=managed,
     )
     return SourcePage(
         ref=ref,
@@ -582,10 +653,10 @@ def _copy_managed_imports(payload: dict[str, Any], path: str) -> None:
             target = os.path.join(asset_dir, actual + ".pdf")
             if os.path.exists(target):
                 # Already beside the project: the original need not exist.
-                if _sha256_file(target) != expected:
+                if _sha256_file_cached(target) != expected:
                     raise OSError(f"Project asset has changed; not overwriting it: {target}")
             else:
-                if _sha256_file(source) != expected:
+                if _sha256_file_cached(source) != expected:
                     raise OSError(f"Imported source changed since import: {source}")
                 os.makedirs(asset_dir, exist_ok=True)
                 with atomic_output(target) as temporary:

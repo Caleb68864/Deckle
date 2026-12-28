@@ -39,3 +39,16 @@ def test_05_superscript_sewing_stations():
 
 def test_06_normal_ranges_unchanged():
     assert parse_index_selection("1-3,5", noun="sheets", example="1-3") == [1, 2, 3, 5]
+
+
+def test_07_huge_sewing_station_count_is_refused_not_hung():
+    import argparse
+
+    from deckle.cli import values
+    from deckle.core.marks import sewing_stations
+
+    with pytest.raises(argparse.ArgumentTypeError):
+        values._parse_station_count("100000000")
+    with pytest.raises(ValueError):  # a stored project value bypasses the CLI parser
+        sewing_stations(612.0, 306.0, 100_000_000)
+    assert len(sewing_stations(612.0, 306.0, 20)) == 20

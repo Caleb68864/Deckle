@@ -1,6 +1,7 @@
 """Durable per-image imports for trading card fronts and backs."""
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import os
 import uuid
@@ -97,7 +98,9 @@ def import_card_images(paths: Sequence[str]) -> CardImportResult:
             label=Path(path).name,
             original_path=path,
             original_sha256=original_hash,
-            page=pages[0],
+            # Flag it, so the saved project carries its own copy whatever the
+            # data directory is when it is saved (it may differ from now).
+            page=dataclasses.replace(pages[0], ref=dataclasses.replace(pages[0].ref, managed_import=True)),
         ))
     return CardImportResult(tuple(assets))
 
