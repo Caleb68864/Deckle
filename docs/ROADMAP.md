@@ -511,7 +511,6 @@ Runs since 2026-11-02 (`tests`): 4 failures, 0 cancelled.
 Decided by agent (owner may revisit): the `tests` workflow no longer runs on draft pull requests (`pull_request` types include `ready_for_review`; the `pytest` and `docs` jobs skip drafts). Open PRs as draft, run the suite locally, then mark ready to start CI once. Pushes to `main` are unchanged. Pinned by `tests/test_ci_workflow.py`.
 
 Decided by agent (owner may revisit): the concurrency group of the `pytest` and `docs` jobs keys on `github.ref` only for non-draft pull requests; draft runs use their run id, so a skipped draft run can never cancel the real `ready_for_review` run.
-||||||| parent of 7fa354f (salvage: uncommitted main-checkout edits from 2026-11-22)
 
 
 

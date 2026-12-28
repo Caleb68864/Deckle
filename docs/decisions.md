@@ -1509,7 +1509,6 @@ One sentence: *"the spec tree is a dated record — banner it and check the path
 - Standing choice: rotation is a width/height swap plus a 90 degree face turn. Reverse by: change the rotation transformation and its tests.
 - Standing choice: cut order is all horizontal cuts then all vertical cuts. Reverse by: change the shared numbering order in the cut planner and documentation.
 
-||||||| parent of 7fa354f (salvage: uncommitted main-checkout edits from 2026-11-22)
 
 
 
