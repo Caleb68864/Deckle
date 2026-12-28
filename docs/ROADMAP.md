@@ -548,5 +548,6 @@ Fixed (each with a test that fails on the old code, `tests/test_portable_image_p
 - The AppState autosave `copy_imports=False` path has a direct test.
 - `print -o`: tests for the source-overwrite and nothing-to-print guards added in #16 (they passed without the fix before).
 - New defect found and fixed: `--sewing-stations 100000000` (or the same value in a `.deckle`) hung the export for over a minute; capped at 100 (`marks.MAX_SEWING_STATIONS`), refused with a message.
+- Second-reviewer fixes: digest cache key now includes ctime, inode and device (a same-size, same-mtime rewrite was missed); relative managed paths with a backslash or drive prefix are refused. The sewing-station cap means a stored project with more than 100 stations now fails to impose with a message (it used to hang).
 - Checked, no defect: field-by-field fuzz of `.deckle` load and of layout values through imposition raised nothing but ValueError/KeyError/OSError.
 

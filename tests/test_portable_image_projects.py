@@ -216,10 +216,10 @@ def _saved_book(tmp_path, monkeypatch):
     return path, json.loads(path.read_text())
 
 
-@pytest.mark.parametrize("bad", ["../other.pdf", "somewhere/x.pdf", "book.deckle.assets/../x.pdf", "x.assets/notthedigest.pdf"])
+@pytest.mark.parametrize("bad", ["../other.pdf", "somewhere/x.pdf", "book.deckle.assets/../x.pdf", "x.assets/notthedigest.pdf", "..\\..\\x.assets/{sha}.pdf", "D:x.assets/{sha}.pdf"])
 def test_a_managed_flag_on_a_path_outside_the_assets_folder_is_refused(tmp_path, monkeypatch, bad):
     path, data = _saved_book(tmp_path, monkeypatch)
-    data["pages"][0]["path"] = bad
+    data["pages"][0]["path"] = bad.replace("{sha}", data["pages"][0]["sha256"])
     path.write_text(json.dumps(data))
     with pytest.raises(ValueError):
         load_project(str(path), check_sources=False)
@@ -245,3 +245,19 @@ def test_a_renamed_project_file_still_finds_its_assets_folder(tmp_path, monkeypa
     path.rename(tmp_path / "renamed.deckle")
     loaded = load_project(str(tmp_path / "renamed.deckle"))
     assert Path(loaded.pages[0].ref.path).is_file()
+
+
+def test_same_size_same_mtime_rewrite_of_an_asset_is_still_noticed(tmp_path, monkeypatch):
+    import os
+    project, _ = image_project(tmp_path, monkeypatch)
+    path = tmp_path / "book.deckle"
+    save_project(project, str(path))
+    asset = next((tmp_path / "book.deckle.assets").glob("*.pdf"))
+    save_project(project, str(path))  # caches the asset's digest
+    stat = asset.stat()
+    data = bytearray(asset.read_bytes())
+    data[-1] ^= 0xFF
+    asset.write_bytes(bytes(data))
+    os.utime(asset, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+    with pytest.raises(OSError):
+        save_project(project, str(path))

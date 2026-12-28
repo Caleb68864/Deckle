@@ -212,11 +212,11 @@ def _sha256_file(path: str) -> str:
 
 _HEX = frozenset("0123456789abcdef")
 
-_hash_cache: dict[tuple[str, int, int], str] = {}
+_hash_cache: dict[tuple, str] = {}
 
 
 def _sha256_file_cached(path: str) -> str:
-    """:func:`_sha256_file`, remembered by (real path, size, mtime).
+    """:func:`_sha256_file`, remembered by (real path, size, mtime, ctime and inode; ctime cannot be set by a user).
 
     A save used to read every image PDF end to end on the GUI thread, twice.
     Only used where a stale answer is harmless: the bytes are re-verified
@@ -224,7 +224,7 @@ def _sha256_file_cached(path: str) -> str:
     """
     real = os.path.realpath(path)
     info = os.stat(real)
-    key = (real, info.st_size, info.st_mtime_ns)
+    key = (real, info.st_size, info.st_mtime_ns, info.st_ctime_ns, info.st_ino, info.st_dev)
     cached = _hash_cache.get(key)
     if cached is None:
         cached = _sha256_file(real)
@@ -369,6 +369,8 @@ def _page_from_dict(
         if (
             project_dir is None
             or len(parts) != 2
+            or "\\" in source_path
+            or ":" in parts[0]
             or not parts[0].endswith(".assets")
             or parts[0] in (".assets",)
             or len(data["sha256"]) != 64
